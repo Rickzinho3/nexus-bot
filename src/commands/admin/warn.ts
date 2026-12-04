@@ -3,6 +3,8 @@ import type { Command } from "../types.js";
 import { addWarning } from "../../database/warnings.js";
 import { applyWarningAction } from "../../handlers/warning-actions.js";
 
+import { getCommandPrefix } from "../../database/settings.js";
+
 const warn: Command = {
     name: "warn",
     description: "Adverte um membro do grupo.",
@@ -18,6 +20,7 @@ const warn: Command = {
 
         const participantJid =
             message.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
+        const prefix = await getCommandPrefix(userId);
 
         if (!participantJid) {
             await reply("Mencione o membro que deseja advertir.");
@@ -31,7 +34,7 @@ const warn: Command = {
 
         if (!reason) {
             await reply(
-                "Informe o motivo da advertência.\nExemplo: .warn @membro Flood",
+                `Informe o motivo da advertência.\nExemplo: ${prefix}warn @membro Flood`,
             );
             return;
         }
@@ -42,7 +45,7 @@ const warn: Command = {
             participantJid,
             participantName: participantJid.split("@")[0],
             reason,
-            appliedBy: "Dono do bot",
+            appliedBy: "Admin",
         });
 
         if (!result) {

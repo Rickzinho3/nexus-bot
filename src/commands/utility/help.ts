@@ -3,6 +3,8 @@ import type { Command } from "../types.js";
 import { getAllCommands } from "../index.js";
 import { isOwner } from "../../handlers/permissions.js";
 
+import { getCommandPrefix } from "../../database/settings.js";
+
 const categories = {
     figurinhas: {
         title: "🖼️ Figurinhas",
@@ -43,10 +45,11 @@ const menu: Command = {
     category: "utility",
     aliases: ["help", "ajuda"],
 
-    async execute({ args, message, reply }) {
+    async execute({ args, message, userId, reply }) {
         const allCommands = getAllCommands();
         const owner = isOwner(message);
         const requestedCategory = normalize(args[0] ?? "");
+        const prefix = await getCommandPrefix(userId)
 
         // Menu de informações
         if (requestedCategory === "info") {
@@ -72,8 +75,8 @@ const menu: Command = {
                 "",
                 "*Os mais usados* 👇",
                 "",
-                "🖼️ *.sticker | .s* - Na legenda de uma foto e vira *figurinha*",
-                "🔊 *.sticker | .s* num vídeo - Cria uma *figurinha com áudio*",
+                `🖼️ *${prefix}sticker | ${prefix}s* - Na legenda de uma foto e vira *figurinha*`,
+                `🔊 *${prefix}sticker | ${prefix}s* num vídeo - Cria uma *figurinha com áudio*`,
                 // "🎮 *.forca* - Jogo da forca no grupo",
                 "",
                 "*Categorias*",
@@ -91,7 +94,7 @@ const menu: Command = {
             lines.push(
                 "ℹ️ *Menu info*",
                 "",
-                "Use `*.menu <categoria>*` para acessar.",
+                `Use *${prefix}menu <categoria>* para acessar.`,
             );
 
             await reply(lines.join("\n"));
@@ -135,8 +138,8 @@ const menu: Command = {
             for (const command of categoryCommands) {
                 const usage =
                     command.name === "ban"
-                        ? ".ban @membro"
-                        : `.${command.name}`;
+                        ? `${prefix}ban @membro`
+                        : `${prefix}${command.name}`;
 
                 lines.push(
                     `*${usage}* — ${command.description}`,

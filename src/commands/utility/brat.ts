@@ -1,6 +1,7 @@
 // ttp.ts
 import sharp from "sharp";
 import type { Command } from "../types.js";
+import { getCommandPrefix } from "../../database/settings.js";
 
 const cores: Record<string, { fundo: string; texto: string }> = {
     branco:   { fundo: "#FFFFFF", texto: "black" },
@@ -16,14 +17,15 @@ const ttp: Command = {
     category: "figurinhas",
     aliases: ["ttp"],
 
-    async execute({ sock, message, args, reply }) {
+    async execute({ sock, message, args, userId, reply }) {
     const primeira = args[0]?.toLowerCase() ?? "";
     const temCor = Object.hasOwn(cores, primeira);
     const cor = cores[temCor ? primeira : "verde"]!;
     const entrada = args.slice(temCor ? 1 : 0).join(" ").trim();
+    const prefix = await getCommandPrefix(userId);
 
     if (!entrada || entrada.length > 150)
-        return void await reply("Use: .brat [verde|azul|rosa|vermelho] texto (até 150 caracteres)");
+        return void await reply(`Use: ${prefix}brat [verde|azul|rosa|vermelho] texto (até 150 caracteres)`);
 
         const seguro = entrada.toLowerCase()
             .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

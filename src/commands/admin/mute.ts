@@ -1,6 +1,7 @@
 // mute.ts
 import type { Command } from "../types.js";
 import { exigirAdmin } from "../../utils/group.js";
+import { getCommandPrefix } from "../../database/settings.js";
 
 const mute: Command = {
     name: "mute",
@@ -9,9 +10,11 @@ const mute: Command = {
     aliases: [],
 
     async execute(ctx) {
-        const { sock, args, reply } = ctx;
+        const { sock, args, userId, reply } = ctx;
         const opcao = args[0]?.toLowerCase();
-        if (opcao !== "on" && opcao !== "off") return void await reply("Use: .mute on | off");
+        const prefix = await getCommandPrefix(userId);
+
+        if (opcao !== "on" && opcao !== "off") return void await reply(`Use: ${prefix}mute on | off`);
 
         const g = await exigirAdmin(ctx);
         if (!g) return;

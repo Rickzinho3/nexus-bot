@@ -12,6 +12,8 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { getCommandPrefix } from "../../database/settings.js";
+
 const require = createRequire(import.meta.url);
 const ffmpegPath: string | null = require("ffmpeg-static");
 
@@ -120,17 +122,18 @@ const sticker: Command = {
     category: "figurinhas",
     aliases: ["s"],
 
-    async execute({ sock, jid, message }) {
+    async execute({ sock, jid, userId, message }) {
         const media =
             getMedia(message) ??
             (() => {
                 const quoted = getQuotedMessage(message);
                 return quoted ? getMedia(quoted) : null;
             })();
+        const prefix = await getCommandPrefix(userId);
 
         if (!media) {
             await sock.sendMessage(jid, {
-                text: "❌ Envie uma foto ou vídeo com `.sticker`, ou responda a uma mídia com esse comando.",
+                text: `❌ Envie uma foto ou vídeo com ${prefix}sticker, ou responda a uma mídia com esse comando.`,
             });
             return;
         }

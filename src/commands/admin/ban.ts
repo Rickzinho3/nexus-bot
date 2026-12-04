@@ -1,5 +1,6 @@
 
 import type { Command } from "../types.js";
+import { getCommandPrefix } from "../../database/settings.js";
 
 const ban: Command = {
     name: "ban",
@@ -8,13 +9,14 @@ const ban: Command = {
     aliases: ["kick", "remover"],
     permission: "owner",
 
-    async execute({ sock, jid, message, reply }) {
+    async execute({ sock, jid, message, userId, reply }) {
         // Verifica se existe uma menção
         const mentions =
             message.message?.extendedTextMessage?.contextInfo?.mentionedJid ?? [];
+        const prefix = await getCommandPrefix(userId);
 
         if (mentions.length === 0) {
-            await reply("❌ Mencione alguém para remover do grupo.\n\nExemplo: .ban @membro");
+            await reply(`❌ Mencione alguém para remover do grupo.\n\nExemplo: ${prefix}ban @membro`);
             return;
         }
 
@@ -28,7 +30,7 @@ const ban: Command = {
             );
 
             await reply(
-                `✅ ${participants.length > 1 ? "Membros removidos" : "Membro removido"} com sucesso.`,
+                `🚫 ${participants.length > 1 ? "Membros removidos" : "Membro removido"} com sucesso.`,
             );
         } catch (error) {
             console.error("[BAN] Erro ao remover membro:", error);

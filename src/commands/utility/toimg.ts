@@ -8,6 +8,8 @@ import { promisify } from "node:util";
 import sharp from "sharp";
 import type { Command } from "../types.js";
 
+import { getCommandPrefix } from "../../database/settings.js";
+
 const run = promisify(execFile);
 
 const toimg: Command = {
@@ -16,9 +18,11 @@ const toimg: Command = {
     category: "figurinhas", // use o nome da sua categoria de figurinhas
     aliases: ["img"],
 
-    async execute({ sock, message, reply }) {
+    async execute({ sock, message, userId, reply }) {
         const quoted = message.message?.extendedTextMessage?.contextInfo?.quotedMessage;
-        if (!quoted?.stickerMessage) return void await reply("Responda uma figurinha com .toimg");
+        const prefix = await getCommandPrefix(userId);
+
+        if (!quoted?.stickerMessage) return void await reply(`Responda uma figurinha com ${prefix}toimg`);
 
         const chat = message.key.remoteJid!;
         let dir: string | undefined;
