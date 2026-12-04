@@ -1,6 +1,7 @@
 
 import type { Command } from "../types.js";
 import { addWarning } from "../../database/warnings.js";
+import { getGroupParticipantName } from "../../database/ranking.js";
 import { applyWarningAction } from "../../handlers/warning-actions.js";
 
 import { getCommandPrefix } from "../../database/settings.js";
@@ -39,11 +40,51 @@ const warn: Command = {
             return;
         }
 
+        let participantName = await getGroupParticipantName(
+            userId,
+            jid,
+            participantJid,
+        );
+
+        if (!participantName) {
+            try {
+                const metadata = await sock.groupMetadata(jid);
+
+                const participant = metadata.participants.find(
+                    (item) => item.id === participantJid,
+                );
+
+                const data = participant as
+                    | (typeof participant & {
+                        name?: string;
+                        notify?: string;
+                        verifiedName?: string;
+                    })
+                    | undefined;
+
+                const candidate =
+                    data?.name ||
+                    data?.notify ||
+                    data?.verifiedName;
+
+                if (candidate && !/^\d+$/.test(candidate)) {
+                    participantName = candidate;
+                }
+            } catch (error) {
+                console.error(
+                    "[WARN] Erro ao buscar metadados:",
+                    error,
+                );
+            }
+        }
+
+        participantName ??= "Participante";
+
         const result = await addWarning({
             userId,
             groupJid: jid,
             participantJid,
-            participantName: participantJid.split("@")[0],
+            participantName,
             reason,
             appliedBy: "Admin",
         });
@@ -55,10 +96,9 @@ const warn: Command = {
 
         await reply(
             `⚠️ *Advertência registrada!*\n\n` +
-            `Membro: @${participantJid.split("@")[0]}\n` +
+            `Membro: ${participantName}\n` +
             `Motivo: ${reason}\n` +
             `Advertências: ${result.warningCount}/${result.maxWarnings}`,
-            [participantJid],
         );
 
         await applyWarningAction(
