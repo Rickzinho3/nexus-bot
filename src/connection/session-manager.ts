@@ -8,6 +8,7 @@ import {
 
 import {
     getWhatsAppSession,
+    getWhatsAppSessionsToRestore
 } from "../database/whatsapp-sessions.js";
 
 export async function startSession(
@@ -63,4 +64,44 @@ export async function stopSession(
     }
 
     await stopWhatsApp(userId);
+}
+
+/**
+ * Restaura automaticamente as sessões existentes
+ * após a inicialização do serviço.
+ */
+export async function restoreExistingSessions(): Promise<void> {
+    console.log("[SESSION MANAGER] Iniciando recuperação de sessões...");
+
+    const userIds = await getWhatsAppSessionsToRestore();
+
+    if (userIds.length === 0) {
+        console.log("[SESSION MANAGER] Nenhuma sessão para recuperar.");
+        return;
+    }
+
+    console.log(
+        `[SESSION MANAGER] ${userIds.length} sessão(ões) encontrada(s).`
+    );
+
+    for (const userId of userIds) {
+        try {
+            console.log(
+                `[SESSION MANAGER] Restaurando sessão do usuário ${userId}...`
+            );
+
+            await startSession(userId);
+
+            console.log(
+                `[SESSION MANAGER] Recuperação iniciada para ${userId}.`
+            );
+        } catch (error) {
+            console.error(
+                `[SESSION MANAGER] Falha ao restaurar sessão de ${userId}:`,
+                error
+            );
+        }
+    }
+
+    console.log("[SESSION MANAGER] Processo de recuperação concluído.");
 }

@@ -1,9 +1,9 @@
-
 import "dotenv/config";
 
 import { loadCommands } from "./commands/index.js";
 import { testDatabaseConnection } from "./database/index.js";
 import { startApiServer } from "./api/server.js";
+import { restoreExistingSessions } from "./connection/session-manager.js";
 
 async function main(): Promise<void> {
     console.log("================================");
@@ -13,10 +13,13 @@ async function main(): Promise<void> {
     await loadCommands();
     await testDatabaseConnection();
 
-    startApiServer();
-
     console.log("[SYSTEM] Banco de dados conectado.");
     console.log("[SYSTEM] Comandos carregados.");
+
+    await restoreExistingSessions();
+
+    startApiServer();
+
     console.log("[SYSTEM] Inicialização concluída.");
 }
 

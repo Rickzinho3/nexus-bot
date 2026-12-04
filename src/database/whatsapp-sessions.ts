@@ -255,3 +255,22 @@ export async function resetWhatsAppSession(
         client.release();
     }
 }
+
+/**
+ * Busca todas as sessões que estavam conectadas
+ * e possuem credenciais salvas para recuperação.
+ */
+export async function getWhatsAppSessionsToRestore(): Promise<string[]> {
+    const result = await pool.query<{ user_id: string }>(
+        `
+        SELECT session.user_id
+        FROM whatsapp_sessions session
+        INNER JOIN whatsapp_auth_state auth
+            ON auth.session_id = session.id
+        WHERE session.status = 'connected'
+        ORDER BY session.updated_at ASC
+        `
+    );
+
+    return result.rows.map((row) => row.user_id);
+}
