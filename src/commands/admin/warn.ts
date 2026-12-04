@@ -3,6 +3,41 @@ import type { Command } from "../types.js";
 import { addWarning } from "../../database/warnings.js";
 import { applyWarningAction } from "../../handlers/warning-actions.js";
 
+async function getParticipantName(
+    sock: Parameters<Command["execute"]>[0]["sock"],
+    groupJid: string,
+    participantJid: string,
+): Promise<string> {
+    try {
+        const metadata = await sock.groupMetadata(groupJid);
+
+        const participant = metadata.participants.find(
+            (item) => item.id === participantJid,
+        );
+
+        if (participant) {
+            const data = participant as typeof participant & {
+                name?: string;
+                notify?: string;
+                verifiedName?: string;
+            };
+
+            const name =
+                data.name ||
+                data.notify ||
+                data.verifiedName;
+
+            if (name && !/^\d+$/.test(name)) {
+                return name;
+            }
+        }
+    } catch (error) {
+        console.error("[WARN] Erro ao buscar nome do participante:", error);
+    }
+
+    return "Participante";
+}
+
 const warn: Command = {
     name: "warn",
     description: "Adverte um membro do grupo.",
@@ -36,11 +71,17 @@ const warn: Command = {
             return;
         }
 
+        const participantName = await getParticipantName(
+            sock,
+            jid,
+            participantJid,
+        );
+
         const result = await addWarning({
             userId,
             groupJid: jid,
             participantJid,
-            participantName: participantJid.split("@")[0],
+            participantName,
             reason,
             appliedBy: "Dono do bot",
         });
@@ -52,10 +93,9 @@ const warn: Command = {
 
         await reply(
             `⚠️ *Advertência registrada!*\n\n` +
-            `Membro: @${participantJid.split("@")[0]}\n` +
+            `Membro: ${participantName}\n` +
             `Motivo: ${reason}\n` +
             `Advertências: ${result.warningCount}/${result.maxWarnings}`,
-            [participantJid],
         );
 
         await applyWarningAction(
