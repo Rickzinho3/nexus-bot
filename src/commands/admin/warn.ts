@@ -1,42 +1,8 @@
 
 import type { Command } from "../types.js";
 import { addWarning } from "../../database/warnings.js";
+import { getGroupParticipantName } from "../../database/ranking.js";
 import { applyWarningAction } from "../../handlers/warning-actions.js";
-
-async function getParticipantName(
-    sock: Parameters<Command["execute"]>[0]["sock"],
-    groupJid: string,
-    participantJid: string,
-): Promise<string> {
-    try {
-        const metadata = await sock.groupMetadata(groupJid);
-
-        const participant = metadata.participants.find(
-            (item) => item.id === participantJid,
-        );
-
-        if (participant) {
-            const data = participant as typeof participant & {
-                name?: string;
-                notify?: string;
-                verifiedName?: string;
-            };
-
-            const name =
-                data.name ||
-                data.notify ||
-                data.verifiedName;
-
-            if (name && !/^\d+$/.test(name)) {
-                return name;
-            }
-        }
-    } catch (error) {
-        console.error("[WARN] Erro ao buscar nome do participante:", error);
-    }
-
-    return "Participante";
-}
 
 const warn: Command = {
     name: "warn",
@@ -71,11 +37,45 @@ const warn: Command = {
             return;
         }
 
-        const participantName = await getParticipantName(
-            sock,
+        let participantName = await getGroupParticipantName(
+            userId,
             jid,
             participantJid,
         );
+
+        if (!participantName) {
+            try {
+                const metadata = await sock.groupMetadata(jid);
+
+                const participant = metadata.participants.find(
+                    (item) => item.id === participantJid,
+                );
+
+                const data = participant as
+                    | (typeof participant & {
+                        name?: string;
+                        notify?: string;
+                        verifiedName?: string;
+                    })
+                    | undefined;
+
+                const candidate =
+                    data?.name ||
+                    data?.notify ||
+                    data?.verifiedName;
+
+                if (candidate && !/^\d+$/.test(candidate)) {
+                    participantName = candidate;
+                }
+            } catch (error) {
+                console.error(
+                    "[WARN] Erro ao buscar metadados:",
+                    error,
+                );
+            }
+        }
+
+        participantName ??= "Participante";
 
         const result = await addWarning({
             userId,
