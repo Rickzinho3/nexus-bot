@@ -1,0 +1,18 @@
+# Dependências e build
+node_modules/
+dist/
+
+# Variáveis de ambiente
+.env
+.env.*
+!.env.example
+
+# Sessão e credenciais do WhatsApp
+session/
+auth_info_baileys/
+creds.json
+*.session
+
+# Logs
+*.log
+logs/
