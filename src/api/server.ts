@@ -7,7 +7,21 @@ import {
     type ServerResponse,
 } from "node:http";
 
+import { timingSafeEqual } from "node:crypto";
+
+import {
+    startSession,
+    getSessionStatus,
+    getSessionQR,
+    stopSession,
+} from "../connection/session-manager.js";
+
+import {
+    updateWhatsAppPhoneNumber,
+} from "../database/whatsapp-sessions.js";
+
 const PORT = Number(process.env.PORT) || 8080;
+const MAX_BODY_SIZE = 16 * 1024;
 
 function sendJSON(
     response: ServerResponse,
@@ -16,6 +30,7 @@ function sendJSON(
 ): void {
     response.writeHead(statusCode, {
         "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
     });
 
     response.end(JSON.stringify(data));
@@ -24,38 +39,185 @@ function sendJSON(
 function authenticateRequest(
     request: IncomingMessage,
 ): boolean {
-    const token = process.env.API_SECRET_TOKEN;
+    const secret = process.env.API_SECRET_TOKEN;
+    const authorization = request.headers.authorization;
 
-    if (!token) {
-        console.error("[API] API_SECRET_TOKEN não configurado.");
+    if (!secret || !authorization) {
         return false;
     }
 
-    const authorization = request.headers.authorization;
+    const expected = Buffer.from(`Bearer ${secret}`);
+    const received = Buffer.from(authorization);
 
-    return authorization === `Bearer ${token}`;
+    if (expected.length !== received.length) {
+        return false;
+    }
+
+    return timingSafeEqual(expected, received);
 }
 
-const server = createServer(
-    async (request, response) => {
-        if (request.method === "GET" && request.url === "/health") {
-            return sendJSON(response, 200, {
-                status: "online",
-                service: "Nexus Bot API",
+function getUserId(
+    request: IncomingMessage,
+): string | null {
+    const userId = request.headers["x-nexus-user-id"];
+
+    if (typeof userId !== "string" || !userId.trim()) {
+        return null;
+    }
+
+    return userId.trim();
+}
+
+async function readJSONBody(
+    request: IncomingMessage,
+): Promise<Record<string, unknown>> {
+    const chunks: Buffer[] = [];
+    let totalSize = 0;
+
+    for await (const chunk of request) {
+        const buffer = Buffer.from(chunk);
+
+        totalSize += buffer.length;
+
+        if (totalSize > MAX_BODY_SIZE) {
+            throw new Error("Corpo da requisição muito grande.");
+        }
+
+        chunks.push(buffer);
+    }
+
+    const rawBody = Buffer.concat(chunks).toString("utf8");
+
+    if (!rawBody.trim()) {
+        throw new Error("Corpo da requisição vazio.");
+    }
+
+    const parsed: unknown = JSON.parse(rawBody);
+
+    if (
+        typeof parsed !== "object" ||
+        parsed === null ||
+        Array.isArray(parsed)
+    ) {
+        throw new Error("Corpo JSON inválido.");
+    }
+
+    return parsed as Record<string, unknown>;
+}
+
+const server = createServer(async (request, response) => {
+    const url = new URL(
+        request.url ?? "/",
+        "http://localhost",
+    );
+
+    const method = request.method ?? "GET";
+    const path = url.pathname;
+
+    // Verificação pública de disponibilidade.
+    if (method === "GET" && path === "/health") {
+        return sendJSON(response, 200, {
+            status: "online",
+            service: "Nexus Bot API",
+        });
+    }
+
+    // Autenticação server-to-server.
+    if (!authenticateRequest(request)) {
+        return sendJSON(response, 401, {
+            error: "Não autorizado.",
+        });
+    }
+
+    const userId = getUserId(request);
+
+    if (!userId) {
+        return sendJSON(response, 400, {
+            error: "Identificação do usuário ausente ou inválida.",
+        });
+    }
+
+    try {
+        // Iniciar conexão WhatsApp.
+        if (method === "POST" && path === "/sessions/connect") {
+            const body = await readJSONBody(request);
+            const phoneNumber = body.phoneNumber;
+
+            if (
+                typeof phoneNumber !== "string" ||
+                !/^\+[1-9]\d{7,14}$/.test(phoneNumber)
+            ) {
+                return sendJSON(response, 400, {
+                    error: "Número de telefone inválido. Use o formato internacional, por exemplo +5511999999999.",
+                });
+            }
+
+            await updateWhatsAppPhoneNumber(
+                userId,
+                phoneNumber,
+            );
+
+            await startSession(userId);
+
+            return sendJSON(response, 202, {
+                status: "requesting",
+                message: "Solicitação de conexão iniciada.",
             });
         }
 
-        if (!authenticateRequest(request)) {
-            return sendJSON(response, 401, {
-                error: "Não autorizado.",
+        // Consultar estado da sessão.
+        if (method === "GET" && path === "/sessions/status") {
+            const session = await getSessionStatus(userId);
+
+            return sendJSON(response, 200, session);
+        }
+
+        // Obter QR Code.
+        if (method === "GET" && path === "/sessions/qr") {
+            const qrImage = getSessionQR(userId);
+
+            return sendJSON(response, 200, {
+                qrImage,
+            });
+        }
+
+        // Desconectar WhatsApp.
+        if (method === "POST" && path === "/sessions/disconnect") {
+            await stopSession(userId);
+
+            return sendJSON(response, 200, {
+                status: "disconnected",
+                message: "WhatsApp desconectado.",
             });
         }
 
         return sendJSON(response, 404, {
             error: "Endpoint não encontrado.",
         });
-    },
-);
+
+
+    } catch (error) {
+        console.error("[API] Erro na requisição:", error);
+
+        const errorMessage =
+            error instanceof Error ? error.message : "";
+
+        if (
+            error instanceof SyntaxError ||
+            errorMessage === "Corpo da requisição muito grande." ||
+            errorMessage === "Corpo da requisição vazio." ||
+            errorMessage === "Corpo JSON inválido."
+        ) {
+            return sendJSON(response, 400, {
+                error: "Requisição inválida.",
+            });
+        }
+
+        return sendJSON(response, 500, {
+            error: "Erro interno do servidor.",
+        });
+    }
+});
 
 export function startApiServer(): void {
     server.listen(PORT, "0.0.0.0", () => {
