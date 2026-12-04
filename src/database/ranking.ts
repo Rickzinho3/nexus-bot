@@ -61,3 +61,30 @@ export async function getTopGroupMembers(
 
     return result.rows;
 }
+
+export async function getGroupParticipantName(
+    userId: string,
+    groupJid: string,
+    participantJid: string,
+): Promise<string | null> {
+    if (!userId?.trim()) {
+        throw new Error("[RANKING] userId inválido.");
+    }
+
+    const result = await pool.query<{ participant_name: string }>(
+        `
+        SELECT participant_name
+        FROM group_message_stats
+        WHERE user_id = $1
+          AND group_jid = $2
+          AND participant_jid = $3
+          AND participant_name IS NOT NULL
+          AND participant_name !~ '^[0-9]+$'
+        ORDER BY updated_at DESC
+        LIMIT 1
+        `,
+        [userId, groupJid, participantJid],
+    );
+
+    return result.rows[0]?.participant_name ?? null;
+}
