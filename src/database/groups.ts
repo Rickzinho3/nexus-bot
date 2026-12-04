@@ -14,12 +14,23 @@ interface WhatsAppGroup {
     participants?: unknown[];
 }
 
-export async function getDashboardGroups(): Promise<DashboardGroup[]> {
-    const userId = process.env.NEXUS_USER_ID;
+interface GroupsCache {
+    groups: Set<string>;
+    expiresAt: number;
+}
 
-    if (!userId) {
-        throw new Error("NEXUS_USER_ID não foi definido.");
+const activeGroupsCache = new Map<string, GroupsCache>();
+
+function validateUserId(userId: string): void {
+    if (!userId?.trim()) {
+        throw new Error("[DATABASE] userId não foi definido.");
     }
+}
+
+export async function getDashboardGroups(
+    userId: string,
+): Promise<DashboardGroup[]> {
+    validateUserId(userId);
 
     const result = await pool.query<{
         id: string;
@@ -44,13 +55,10 @@ export async function getDashboardGroups(): Promise<DashboardGroup[]> {
 }
 
 export async function syncWhatsAppGroups(
+    userId: string,
     whatsappGroups: WhatsAppGroup[],
 ): Promise<void> {
-    const userId = process.env.NEXUS_USER_ID;
-
-    if (!userId) {
-        throw new Error("NEXUS_USER_ID não foi definido.");
-    }
+    validateUserId(userId);
 
     for (const group of whatsappGroups) {
         await pool.query(
@@ -75,26 +83,23 @@ export async function syncWhatsAppGroups(
         );
     }
 
+    activeGroupsCache.delete(userId);
+
     console.log(
-        `[GROUP SYNC] ${whatsappGroups.length} grupos sincronizados com o Neon.`,
+        `[GROUP SYNC] ${whatsappGroups.length} grupos sincronizados para o usuário ${userId}.`,
     );
 }
 
-
-const activeGroupsCache = new Map<string, boolean>();
-let groupsCacheExpiresAt = 0;
-
 export async function isDashboardGroupActive(
+    userId: string,
     groupJid: string,
 ): Promise<boolean> {
-    if (Date.now() < groupsCacheExpiresAt) {
-        return activeGroupsCache.get(groupJid) ?? false;
-    }
+    validateUserId(userId);
 
-    const userId = process.env.NEXUS_USER_ID;
+    const cached = activeGroupsCache.get(userId);
 
-    if (!userId) {
-        throw new Error("NEXUS_USER_ID não foi definido.");
+    if (cached && Date.now() < cached.expiresAt) {
+        return cached.groups.has(groupJid);
     }
 
     const result = await pool.query<{
@@ -107,28 +112,26 @@ export async function isDashboardGroupActive(
         [userId],
     );
 
-    activeGroupsCache.clear();
+    const groups = new Set(
+        result.rows.map((row) => row.group_jid),
+    );
 
-    for (const row of result.rows) {
-        activeGroupsCache.set(row.group_jid, true);
-    }
+    activeGroupsCache.set(userId, {
+        groups,
+        expiresAt: Date.now() + 10_000,
+    });
 
-    groupsCacheExpiresAt = Date.now() + 10_000;
-
-    return activeGroupsCache.get(groupJid) ?? false;
+    return groups.has(groupJid);
 }
 
 export async function setDashboardGroupActive(
+    userId: string,
     groupJid: string,
     active: boolean,
     name: string,
     memberCount: number,
 ): Promise<void> {
-    const userId = process.env.NEXUS_USER_ID;
-
-    if (!userId) {
-        throw new Error("NEXUS_USER_ID não foi definido.");
-    }
+    validateUserId(userId);
 
     await pool.query(
         `INSERT INTO groups (
@@ -148,6 +151,5 @@ export async function setDashboardGroupActive(
         [userId, groupJid, name, memberCount, active],
     );
 
-    activeGroupsCache.clear();
-    groupsCacheExpiresAt = 0;
+    activeGroupsCache.delete(userId);
 }

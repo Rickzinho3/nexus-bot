@@ -1,18 +1,22 @@
 
 import { pool } from "./index.js";
 
-let cachedPrefix = ".";
-let cacheExpiresAt = 0;
+interface PrefixCache {
+    prefix: string;
+    expiresAt: number;
+}
 
-export async function getCommandPrefix(): Promise<string> {
-    if (Date.now() < cacheExpiresAt) {
-        return cachedPrefix;
+const prefixCache = new Map<string, PrefixCache>();
+
+export async function getCommandPrefix(userId: string): Promise<string> {
+    if (!userId?.trim()) {
+        throw new Error("[SETTINGS] userId inválido.");
     }
 
-    const userId = process.env.NEXUS_USER_ID;
+    const cached = prefixCache.get(userId);
 
-    if (!userId) {
-        throw new Error("NEXUS_USER_ID não foi definido.");
+    if (cached && Date.now() < cached.expiresAt) {
+        return cached.prefix;
     }
 
     try {
@@ -28,17 +32,20 @@ export async function getCommandPrefix(): Promise<string> {
 
         const prefix = result.rows[0]?.command_prefix;
 
-        cachedPrefix =
+        const commandPrefix =
             typeof prefix === "string" && prefix.length > 0
                 ? prefix
                 : ".";
 
-        cacheExpiresAt = Date.now() + 30_000;
+        prefixCache.set(userId, {
+            prefix: commandPrefix,
+            expiresAt: Date.now() + 30_000,
+        });
 
-        return cachedPrefix;
+        return commandPrefix;
     } catch (error) {
-        console.error("[SETTINGS] Erro ao buscar prefixo:", error);
+        console.error(`[SETTINGS] Erro ao buscar prefixo (${userId}):`, error);
 
-        return cachedPrefix;
+        return cached?.prefix ?? ".";
     }
 }

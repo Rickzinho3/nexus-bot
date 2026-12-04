@@ -17,15 +17,14 @@ export interface ModerationSettings {
 }
 
 export async function getModerationSettings(
+    userId: string,
     groupJid: string,
 ): Promise<ModerationSettings | null> {
-    const userId = process.env.NEXUS_USER_ID;
-
-    if (!userId) {
-        throw new Error("NEXUS_USER_ID não foi definido.");
+    if (!userId?.trim()) {
+        throw new Error("[MODERATION] userId inválido.");
     }
 
-    const result = await pool.query(
+    const result = await pool.query<ModerationSettings>(
         `
         SELECT
             ms.anti_link_enabled AS "antiLinkEnabled",
@@ -48,6 +47,7 @@ export async function getModerationSettings(
 
         LEFT JOIN group_settings gs
             ON gs.group_id = g.id
+            AND gs.user_id = g.user_id
 
         WHERE
             g.user_id = $1

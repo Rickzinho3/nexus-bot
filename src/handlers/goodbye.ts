@@ -1,3 +1,4 @@
+
 import type { WASocket } from "@whiskeysockets/baileys";
 
 import { getGoodbyeSettings } from "../database/goodbye.js";
@@ -12,12 +13,13 @@ interface ParticipantUpdate {
 
 export async function handleGoodbye(
     sock: WASocket,
+    userId: string,
     update: ParticipantUpdate,
 ): Promise<void> {
     if (update.action !== "remove") return;
 
     try {
-        const settings = await getGoodbyeSettings(update.id);
+        const settings = await getGoodbyeSettings(userId, update.id);
 
         if (
             !settings ||
@@ -50,7 +52,7 @@ export async function handleGoodbye(
             }
 
             console.log(
-                `[GOODBYE] ${participantJid} | Grupo: ${settings.groupName}`,
+                `[GOODBYE] ${participantJid} | Grupo: ${settings.groupName} | Usuário: ${userId}`,
             );
         }
     } catch (error) {

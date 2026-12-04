@@ -9,7 +9,7 @@ const unwarn: Command = {
     aliases: ["removewarn"],
     permission: "owner",
 
-    async execute({ jid, message, reply }) {
+    async execute({ userId, jid, message, reply }) {
         if (!jid.endsWith("@g.us")) {
             await reply("Este comando só pode ser usado em grupos.");
             return;
@@ -23,7 +23,11 @@ const unwarn: Command = {
             return;
         }
 
-        const result = await removeLatestWarning(jid, participantJid);
+        const result = await removeLatestWarning(
+            userId,
+            jid,
+            participantJid,
+        );
 
         if (!result) {
             await reply("Este membro não possui advertências para remover.");

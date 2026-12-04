@@ -6,10 +6,10 @@ const warnings: Command = {
     name: "warnings",
     description: "Consulta as advertências de um membro.",
     category: "admin",
-    aliases: ["advertencias", "warns"], 
+    aliases: ["advertencias", "warns"],
     permission: "owner",
 
-    async execute({ jid, message, reply }) {
+    async execute({ userId, jid, message, reply }) {
         if (!jid.endsWith("@g.us")) {
             await reply("Este comando só pode ser usado em grupos.");
             return;
@@ -23,7 +23,11 @@ const warnings: Command = {
             return;
         }
 
-        const result = await getWarnings(jid, participantJid);
+        const result = await getWarnings(
+            userId,
+            jid,
+            participantJid,
+        );
 
         if (!result) {
             await reply("Não foi possível consultar as advertências.");

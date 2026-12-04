@@ -8,19 +8,17 @@ export interface RankingMember {
 }
 
 export async function registerGroupMessage(
+    userId: string,
     groupJid: string,
     participantJid: string,
     participantName: string | null,
 ): Promise<void> {
-    const userId = process.env.NEXUS_USER_ID;
-
-    if (!userId) {
-        throw new Error("NEXUS_USER_ID não foi definido.");
+    if (!userId?.trim()) {
+        throw new Error("[RANKING] userId inválido.");
     }
 
     await pool.query(
-        `
-        INSERT INTO group_message_stats (
+        `INSERT INTO group_message_stats (
             user_id,
             group_jid,
             participant_jid,
@@ -28,7 +26,6 @@ export async function registerGroupMessage(
             message_count
         )
         VALUES ($1, $2, $3, $4, 1)
-
         ON CONFLICT (user_id, group_jid, participant_jid)
         DO UPDATE SET
             participant_name = COALESCE(
@@ -36,33 +33,29 @@ export async function registerGroupMessage(
                 group_message_stats.participant_name
             ),
             message_count = group_message_stats.message_count + 1,
-            updated_at = NOW()
-        `,
+            updated_at = NOW()`,
         [userId, groupJid, participantJid, participantName],
     );
 }
 
 export async function getTopGroupMembers(
+    userId: string,
     groupJid: string,
 ): Promise<RankingMember[]> {
-    const userId = process.env.NEXUS_USER_ID;
-
-    if (!userId) {
-        throw new Error("NEXUS_USER_ID não foi definido.");
+    if (!userId?.trim()) {
+        throw new Error("[RANKING] userId inválido.");
     }
 
     const result = await pool.query(
-        `
-        SELECT
+        `SELECT
             participant_jid AS "participantJid",
             participant_name AS "participantName",
             message_count AS "messageCount"
-        FROM group_message_stats
-        WHERE user_id = $1
-          AND group_jid = $2
-        ORDER BY message_count DESC, participant_name ASC
-        LIMIT 5
-        `,
+         FROM group_message_stats
+         WHERE user_id = $1
+           AND group_jid = $2
+         ORDER BY message_count DESC, participant_name ASC
+         LIMIT 5`,
         [userId, groupJid],
     );
 

@@ -1,13 +1,12 @@
-import { StatusData } from "@whiskeysockets/baileys";
+
 import { pool } from "./index.js";
 
 export async function updateBotStatus(
+    userId: string,
     status: "online" | "offline",
 ): Promise<void> {
-    const userId = process.env.NEXUS_USER_ID;
-
-    if (!userId) {
-        throw new Error("NEXUS_USER_ID não foi definido.");
+    if (!userId?.trim()) {
+        throw new Error("[DATABASE] userId não foi definido.");
     }
 
     await pool.query(
@@ -26,27 +25,23 @@ export async function updateBotStatus(
         [userId, status],
     );
 
-    console.log(`[DATABASE] Status do bot: ${status}`);
+    console.log(`[DATABASE] Status do bot (${userId}): ${status}`);
 }
 
-export async function getBotStatus(): Promise<string | null> {
-    const userId = process.env.NEXUS_USER_ID;
-
-    if (!userId) {
-        throw new Error("NEXUS_USER_ID não foi encontrado.")
+export async function getBotStatus(
+    userId: string,
+): Promise<string | null> {
+    if (!userId?.trim()) {
+        throw new Error("[DATABASE] userId não foi definido.");
     }
 
-    const result = await pool.query<{status: string}>(
+    const result = await pool.query<{ status: string }>(
         `SELECT status
          FROM bot_status
          WHERE user_id = $1
          LIMIT 1`,
-         [userId],
+        [userId],
     );
 
-    const status = result.rows[0]?.status ?? null;
-
-    console.log(`[DATABASE] Status: ${status ?? "Nã o encontrado"}`);
-
-    return status;
+    return result.rows[0]?.status ?? null;
 }

@@ -2,6 +2,7 @@
 import { pool } from "./index.js";
 
 export interface AddWarningParams {
+    userId: string;
     groupJid: string;
     participantJid: string;
     participantName: string;
@@ -32,11 +33,12 @@ export interface WarningHistory {
     records: WarningRecord[];
 }
 
-async function getGroupWarningInfo(groupJid: string) {
-    const userId = process.env.NEXUS_USER_ID;
-
-    if (!userId) {
-        throw new Error("NEXUS_USER_ID não foi definido.");
+async function getGroupWarningInfo(
+    userId: string,
+    groupJid: string,
+) {
+    if (!userId?.trim()) {
+        throw new Error("[WARNINGS] userId inválido.");
     }
 
     const result = await pool.query(
@@ -50,12 +52,18 @@ async function getGroupWarningInfo(groupJid: string) {
                 ws.message,
                 'Você recebeu uma advertência neste grupo.'
             ) AS message
+
         FROM groups g
-        LEFT JOIN warning_settings ws ON ws.group_id = g.id
+
+        LEFT JOIN warning_settings ws
+            ON ws.group_id = g.id
+            AND ws.user_id = g.user_id
+
         WHERE
             g.user_id = $1
             AND g.group_jid = $2
             AND g.is_active = TRUE
+
         LIMIT 1
         `,
         [userId, groupJid],
@@ -65,16 +73,15 @@ async function getGroupWarningInfo(groupJid: string) {
 }
 
 export async function addWarning({
+    userId,
     groupJid,
     participantJid,
     participantName,
     reason,
     appliedBy = "Nexus Bot",
 }: AddWarningParams): Promise<WarningResult | null> {
-    const userId = process.env.NEXUS_USER_ID;
-
-    if (!userId) {
-        throw new Error("NEXUS_USER_ID não foi definido.");
+    if (!userId?.trim()) {
+        throw new Error("[WARNINGS] userId inválido.");
     }
 
     const client = await pool.connect();
@@ -93,12 +100,18 @@ export async function addWarning({
                     ws.message,
                     'Você recebeu uma advertência neste grupo.'
                 ) AS message
+
             FROM groups g
-            LEFT JOIN warning_settings ws ON ws.group_id = g.id
+
+            LEFT JOIN warning_settings ws
+                ON ws.group_id = g.id
+                AND ws.user_id = g.user_id
+
             WHERE
                 g.user_id = $1
                 AND g.group_jid = $2
                 AND g.is_active = TRUE
+
             LIMIT 1
             `,
             [userId, groupJid],
@@ -172,16 +185,15 @@ export async function addWarning({
 }
 
 export async function getWarnings(
+    userId: string,
     groupJid: string,
     participantJid: string,
 ): Promise<WarningHistory | null> {
-    const userId = process.env.NEXUS_USER_ID;
-
-    if (!userId) {
-        throw new Error("NEXUS_USER_ID não foi definido.");
+    if (!userId?.trim()) {
+        throw new Error("[WARNINGS] userId inválido.");
     }
 
-    const settings = await getGroupWarningInfo(groupJid);
+    const settings = await getGroupWarningInfo(userId, groupJid);
 
     if (!settings) return null;
 
@@ -243,16 +255,15 @@ export async function getWarnings(
 }
 
 export async function removeLatestWarning(
+    userId: string,
     groupJid: string,
     participantJid: string,
 ): Promise<{ warning: WarningRecord; remaining: number } | null> {
-    const userId = process.env.NEXUS_USER_ID;
-
-    if (!userId) {
-        throw new Error("NEXUS_USER_ID não foi definido.");
+    if (!userId?.trim()) {
+        throw new Error("[WARNINGS] userId inválido.");
     }
 
-    const settings = await getGroupWarningInfo(groupJid);
+    const settings = await getGroupWarningInfo(userId, groupJid);
 
     if (!settings) return null;
 

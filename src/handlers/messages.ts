@@ -15,48 +15,52 @@ import { getGroupSettings } from "../database/group-settings.js";
 import { handleAntiLink } from "./moderation.js";
 
 async function recordMessageProcessed(
+    userId: string,
     groupJid: string,
     participantName: string | null,
     description: string,
 ): Promise<void> {
     try {
         await logActivityEvent({
+            userId,
             groupJid,
             eventType: "message_processed",
             participantName,
             description,
         });
     } catch (error) {
-        console.error(
-            "[ACTIVITY] Erro ao registrar mensagem:",
-            error,
-        );
+        console.error("[ACTIVITY] Erro ao registrar mensagem:", error);
     }
 }
 
 async function recordRankingMessage(
+    userId: string,
     groupJid: string,
     participantJid: string,
     participantName: string | null,
 ): Promise<void> {
     try {
         await registerGroupMessage(
+            userId,
             groupJid,
             participantJid,
             participantName,
         );
     } catch (error) {
-        console.error(
-            "[RANKING] Erro ao registrar mensagem:",
-            error,
-        );
+        console.error("[RANKING] Erro ao registrar mensagem:", error);
     }
 }
 
 export async function handleMessages(
     sock: WASocket,
+    userId: string,
     message: WAMessage,
 ): Promise<void> {
+    if (!userId?.trim()) {
+        console.error("[MESSAGES] userId inválido.");
+        return;
+    }
+
     const jid = message.key.remoteJid;
 
     if (!jid || !jid.endsWith("@g.us")) return;
@@ -64,8 +68,7 @@ export async function handleMessages(
     const content = message.message;
     if (!content) return;
 
-    // Ignorar mensagens enviadas pelo próprio bot.
-    // Não ativar este filtro: o dono também envia comandos pelo número do bot.
+    // Não ignorar mensagens fromMe: o dono usa o próprio número do bot.
 
     const text =
         content.conversation ??
@@ -74,17 +77,17 @@ export async function handleMessages(
         content.videoMessage?.caption ??
         "";
 
-    const prefix = await getCommandPrefix();
+    const prefix = await getCommandPrefix(userId);
     const participantName = message.pushName?.trim() || null;
 
     let groupIsActive = false;
     let groupIsManaged = false;
 
     try {
-        groupIsActive = await isDashboardGroupActive(jid);
+        groupIsActive = await isDashboardGroupActive(userId, jid);
 
         if (groupIsActive) {
-            const settings = await getGroupSettings(jid);
+            const settings = await getGroupSettings(userId, jid);
             groupIsManaged = settings?.managed ?? true;
         }
 
@@ -101,8 +104,7 @@ export async function handleMessages(
 
     // Bloquear toda a gestão quando o grupo estiver pausado.
     if (!groupIsManaged) {
-        const [commandName] = text
-            .startsWith(prefix)
+        const [commandName] = text.startsWith(prefix)
             ? text.slice(prefix.length).trim().split(/\s+/)
             : [];
 
@@ -116,6 +118,7 @@ export async function handleMessages(
             if (command) {
                 await command.execute({
                     sock,
+                    userId,
                     jid,
                     args: text.slice(prefix.length).trim().split(/\s+/).slice(1),
                     message,
@@ -139,6 +142,7 @@ export async function handleMessages(
     // ANTI-LINK
     const wasModerated = await handleAntiLink(
         sock,
+        userId,
         jid,
         message,
         text,
@@ -149,6 +153,7 @@ export async function handleMessages(
     // REGISTRAR MENSAGEM NO RANKING
     if (message.key.participant) {
         await recordRankingMessage(
+            userId,
             jid,
             message.key.participant,
             participantName,
@@ -161,6 +166,7 @@ export async function handleMessages(
     // IGNORAR MENSAGENS SEM PREFIXO
     if (!text.startsWith(prefix)) {
         await recordMessageProcessed(
+            userId,
             jid,
             participantName,
             "Mensagem processada no grupo",
@@ -180,6 +186,7 @@ export async function handleMessages(
 
     if (!commandName) {
         await recordMessageProcessed(
+            userId,
             jid,
             participantName,
             "Mensagem processada no grupo",
@@ -197,6 +204,7 @@ export async function handleMessages(
 
     if (!command) {
         await recordMessageProcessed(
+            userId,
             jid,
             participantName,
             "Mensagem processada no grupo",
@@ -206,14 +214,13 @@ export async function handleMessages(
     }
 
     await recordMessageProcessed(
+        userId,
         jid,
         participantName,
         `Comando ${prefix}${command.name} processado`,
     );
 
-    console.log(
-        `[COMMAND] ${command.name} | Grupo: ${jid}`,
-    );
+    console.log(`[COMMAND] ${command.name} | Grupo: ${jid}`);
 
     // VERIFICAR PERMISSÕES
     if (
@@ -227,9 +234,7 @@ export async function handleMessages(
             {
                 text: "❌ Você não tem permissão para executar este comando.",
             },
-            {
-                quoted: message,
-            },
+            { quoted: message },
         );
 
         return;
@@ -241,10 +246,10 @@ export async function handleMessages(
 
         await command.execute({
             sock,
+            userId,
             jid,
             args,
             message,
-
             reply: async (replyText, mentions = []) => {
                 await sock.sendMessage(
                     jid,
@@ -252,9 +257,7 @@ export async function handleMessages(
                         text: replyText,
                         ...(mentions.length > 0 ? { mentions } : {}),
                     },
-                    {
-                        quoted: message,
-                    },
+                    { quoted: message },
                 );
             },
         });
@@ -271,9 +274,7 @@ export async function handleMessages(
             {
                 text: "❌ Ocorreu um erro ao executar esse comando.",
             },
-            {
-                quoted: message,
-            },
+            { quoted: message },
         );
     }
 }

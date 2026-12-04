@@ -1,3 +1,4 @@
+
 import type { Command } from "../types.js";
 import { getBotStatus } from "../../database/status.js";
 
@@ -7,11 +8,13 @@ const status: Command = {
     category: "utility",
     aliases: ["sts"],
 
-    async execute ({ reply }) {
-        const status = await getBotStatus();
-        await reply(`${status === "online" ? "🟢" : "🔴"} Status do bot: *${status}*`);
-    }
-}
+    async execute({ reply, userId }) {
+        const botStatus = await getBotStatus(userId);
 
+        await reply(
+            `${botStatus === "online" ? "🟢" : "🔴"} Status do bot: *${botStatus}*`,
+        );
+    },
+};
 
 export default status;

@@ -8,9 +8,9 @@ const rank: Command = {
     category: "utility",
     aliases: ["ranking", "top"],
 
-    async execute({ jid, reply }) {
+    async execute({ userId, jid, reply }) {
         try {
-            const members = await getTopGroupMembers(jid);
+            const members = await getTopGroupMembers(userId, jid);
 
             if (members.length === 0) {
                 await reply(
@@ -43,10 +43,7 @@ const rank: Command = {
                 "*Continuem participando para subir no ranking 🥸.*",
             );
 
-            await reply(
-                lines.join("\n"),
-                mentions,
-            );
+            await reply(lines.join("\n"), mentions);
 
         } catch (error) {
             console.error("[RANK] Erro ao consultar ranking:", error);

@@ -4,6 +4,7 @@ export type CommandPermission = "public" | "owner";
 
 export interface CommandContext {
     sock: WASocket;
+    userId: string;
     jid: string;
     args: string[];
     message: WAMessage;

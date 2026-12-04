@@ -1,7 +1,6 @@
 
 import type { Command } from "../types.js";
 import { addWarning } from "../../database/warnings.js";
-
 import { applyWarningAction } from "../../handlers/warning-actions.js";
 
 const warn: Command = {
@@ -11,7 +10,7 @@ const warn: Command = {
     aliases: ["advertir"],
     permission: "owner",
 
-    async execute({ sock, jid, args, message, reply }) {
+    async execute({ sock, userId, jid, args, message, reply }) {
         if (!jid.endsWith("@g.us")) {
             await reply("Este comando só pode ser usado em grupos.");
             return;
@@ -31,11 +30,14 @@ const warn: Command = {
             .trim();
 
         if (!reason) {
-            await reply("Informe o motivo da advertência.\nExemplo: .warn @membro Flood");
+            await reply(
+                "Informe o motivo da advertência.\nExemplo: .warn @membro Flood",
+            );
             return;
         }
 
         const result = await addWarning({
+            userId,
             groupJid: jid,
             participantJid,
             participantName: participantJid.split("@")[0],

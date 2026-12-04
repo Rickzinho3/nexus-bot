@@ -12,12 +12,11 @@ export interface WelcomeSettings {
 }
 
 export async function getWelcomeSettings(
+    userId: string,
     groupJid: string,
 ): Promise<WelcomeSettings | null> {
-    const userId = process.env.NEXUS_USER_ID;
-
-    if (!userId) {
-        throw new Error("NEXUS_USER_ID não foi definido.");
+    if (!userId?.trim()) {
+        throw new Error("[WELCOME] userId inválido.");
     }
 
     const result = await pool.query<{

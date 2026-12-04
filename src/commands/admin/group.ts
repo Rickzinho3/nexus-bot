@@ -15,27 +15,27 @@ const group: Command = {
     permission: "owner",
     aliases: ["grupo", "groups"],
 
-    async execute({ reply, sock, jid, args }) {
+    async execute({ reply, sock, userId, jid, args }) {
         const action = args[0]?.toLowerCase();
         const targetJid = args[1] ?? jid;
-        const prefix = await getCommandPrefix();
+        const prefix = await getCommandPrefix(userId);
 
         if (!action) {
             await reply(
-                    "*GERENCIAMENTO DE GRUPOS*\n\n" +
-                    `*${prefix}group id* - Mostra o ID deste grupo\n` +
-                    `*${prefix}group add* - Autoriza o grupo atual\n` +
-                    `*${prefix}group add <id>* - Autoriza um grupo específico\n` +
-                    `*${prefix}group remove* - Desativa o grupo atual\n` +
-                    `*${prefix}group remove <id>* - Desativa um grupo específico\n` +
-                    `*${prefix}group list* - Lista os grupos autorizados`,
-            )
+                "*GERENCIAMENTO DE GRUPOS*\n\n" +
+                `*${prefix}group id* - Mostra o ID deste grupo\n` +
+                `*${prefix}group add* - Autoriza o grupo atual\n` +
+                `*${prefix}group add <id>* - Autoriza um grupo específico\n` +
+                `*${prefix}group remove* - Desativa o grupo atual\n` +
+                `*${prefix}group remove <id>* - Desativa um grupo específico\n` +
+                `*${prefix}group list* - Lista os grupos autorizados`,
+            );
             return;
         }
 
         switch (action) {
             case "id": {
-                await reply(`*ID deste grupo:*\n${jid}`)
+                await reply(`*ID deste grupo:*\n${jid}`);
                 break;
             }
 
@@ -43,13 +43,16 @@ const group: Command = {
                 const metadata = await sock.groupMetadata(targetJid);
 
                 await setDashboardGroupActive(
+                    userId,
                     targetJid,
                     true,
                     metadata.subject || "Grupo sem nome",
                     metadata.participants.length,
                 );
 
-                await reply(`Grupo *${metadata.subject}* autorizado com sucesso!`)
+                await reply(
+                    `Grupo *${metadata.subject}* autorizado com sucesso!`,
+                );
                 break;
             }
 
@@ -57,21 +60,24 @@ const group: Command = {
                 const metadata = await sock.groupMetadata(targetJid);
 
                 await setDashboardGroupActive(
+                    userId,
                     targetJid,
                     false,
                     metadata.subject || "Grupo sem nome",
                     metadata.participants.length,
                 );
 
-                await reply(`Autorização do grupo *${metadata.subject}* removida.`)
+                await reply(
+                    `Autorização do grupo *${metadata.subject}* removida.`,
+                );
                 break;
             }
 
             case "list": {
-                const groups = await getDashboardGroups();
+                const groups = await getDashboardGroups(userId);
 
                 if (groups.length === 0) {
-                    await reply("Nenhum grupo autorizado.")
+                    await reply("Nenhum grupo autorizado.");
                     break;
                 }
 
@@ -81,16 +87,16 @@ const group: Command = {
 
                 await reply(
                     `*GRUPOS AUTORIZADOS - ${groups.length}*\n\n` +
-                    groupNames.join("\n")
-                )
+                    groupNames.join("\n"),
+                );
 
                 break;
             }
 
             default: {
                 await reply(
-                    `Comando desconhecido. Use ${prefix}group para ver a ajuda.`
-                )
+                    `Comando desconhecido. Use ${prefix}group para ver a ajuda.`,
+                );
             }
         }
     },

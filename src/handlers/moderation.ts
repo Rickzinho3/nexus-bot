@@ -88,6 +88,7 @@ async function isGroupAdmin(
 
 export async function handleAntiLink(
     sock: WASocket,
+    userId: string,
     jid: string,
     message: WAMessage,
     text: string,
@@ -95,7 +96,7 @@ export async function handleAntiLink(
     try {
         console.log("[ANTI-LINK] Verificando grupo:", jid);
 
-        const settings = await getModerationSettings(jid);
+        const settings = await getModerationSettings(userId, jid);
 
         console.log("[ANTI-LINK] Configurações:", settings);
 
@@ -153,6 +154,7 @@ export async function handleAntiLink(
         if (settings.linkAction === "warn") {
             try {
                 const warning = await addWarning({
+                    userId,
                     groupJid: jid,
                     participantJid,
                     participantName: message.pushName || "Participante",
@@ -173,9 +175,7 @@ export async function handleAntiLink(
                                 `Advertências: ${warning.warningCount}/${warning.maxWarnings}`,
                             mentions: [participantJid],
                         },
-                        {
-                            quoted: message,
-                        },
+                        { quoted: message },
                     );
 
                     // Verificar e executar a punição automática.

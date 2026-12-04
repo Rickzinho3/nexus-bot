@@ -1,3 +1,4 @@
+
 import { pool } from "./index.js";
 
 export type ActivityEventType =
@@ -9,25 +10,22 @@ export type ActivityEventType =
     | "member_left";
 
 interface LogActivityInput {
+    userId: string;
     groupJid: string;
     eventType: ActivityEventType;
     participantName?: string | null;
     description: string;
 }
 
-/**
- * Registra um evento na tabela activity_logs vinculado a um grupo ativo do usuário.
- */
 export async function logActivityEvent({
+    userId,
     groupJid,
     eventType,
     participantName = null,
     description,
 }: LogActivityInput): Promise<void> {
-    const userId = process.env.NEXUS_USER_ID;
-
-    if (!userId) {
-        throw new Error("NEXUS_USER_ID não foi definido.");
+    if (!userId?.trim()) {
+        throw new Error("[ACTIVITY] userId inválido.");
     }
 
     await pool.query(

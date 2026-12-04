@@ -8,12 +8,11 @@ export interface GroupSettings {
 }
 
 export async function getGroupSettings(
+    userId: string,
     groupJid: string,
 ): Promise<GroupSettings | null> {
-    const userId = process.env.NEXUS_USER_ID;
-
-    if (!userId) {
-        throw new Error("NEXUS_USER_ID não foi definido.");
+    if (!userId?.trim()) {
+        throw new Error("[GROUP SETTINGS] userId inválido.");
     }
 
     const result = await pool.query<{

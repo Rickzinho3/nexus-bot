@@ -1,3 +1,4 @@
+
 import { pool } from "./index.js";
 
 export interface GoodbyeSettings {
@@ -10,12 +11,11 @@ export interface GoodbyeSettings {
 }
 
 export async function getGoodbyeSettings(
+    userId: string,
     groupJid: string,
 ): Promise<GoodbyeSettings | null> {
-    const userId = process.env.NEXUS_USER_ID;
-
-    if (!userId) {
-        throw new Error("NEXUS_USER_ID não foi definido.");
+    if (!userId?.trim()) {
+        throw new Error("[GOODBYE] userId inválido.");
     }
 
     const result = await pool.query<{
