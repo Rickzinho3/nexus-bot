@@ -1,7 +1,7 @@
 import type { Command } from "../types.js";
 import { GoogleGenAI } from "@google/genai"
 
-import { getBotPersonality } from "../../database/botPersonality.js";
+import { getBotPersonality } from "../../database/settings.js";
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 let user_id;

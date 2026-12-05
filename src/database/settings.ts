@@ -49,3 +49,33 @@ export async function getCommandPrefix(userId: string): Promise<string> {
         return cached?.prefix ?? ".";
     }
 }
+
+export async function getBotPersonality(userId: string): Promise<string | undefined> {
+    if (!userId?.trim()) {
+        throw new Error("[SETTINGS] userId inválido.");
+    }
+
+    // const cached = prefixCache.get(userId);
+
+    // if (cached && Date.now() < cached.expiresAt) {
+    //     return cached.prefix;
+    // }
+
+    try {
+        const result = await pool.query<{
+            bot_personality: string;
+        }>(
+            `SELECT bot_personality
+             FROM global_settings
+             WHERE user_id = $1
+             LIMIT 1`,
+            [userId],
+        );
+
+        const botPersonality = result.rows[0]?.bot_personality;
+
+        return botPersonality;
+    } catch (error) {
+        console.error(`[SETTINGS] Erro ao buscar personalidade do bot do usuário -> (${userId}):`, error);
+    }
+}
