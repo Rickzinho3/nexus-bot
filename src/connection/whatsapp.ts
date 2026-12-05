@@ -22,6 +22,7 @@ import {
     getOrCreateWhatsAppSession,
     updateWhatsAppSessionStatus,
     updateWhatsAppPhoneNumber,
+    deleteWhatsAppAuthState
 } from "../database/whatsapp-sessions.js";
 
 import { useNeonAuthState } from "./neon-auth-state.js";
@@ -500,13 +501,31 @@ export async function connectWhatsApp(
                     runtime.qrImage = undefined;
 
                     console.log(
-                        `[CONNECTION] Sessão encerrada para ${userId}. Será necessário autenticar novamente.`,
+                        `[CONNECTION] Sessão rejeitada pelo WhatsApp (${statusCode}).`,
                     );
+
+                    // Remove as credenciais que foram rejeitadas.
+                    try {
+                        await deleteWhatsAppAuthState(userId);
+
+                        console.log(
+                            `[AUTH] Credenciais antigas removidas para ${userId}.`,
+                        );
+                    } catch (error) {
+                        console.error(
+                            "[AUTH] Erro ao remover credenciais rejeitadas:",
+                            error,
+                        );
+                    }
 
                     await updateWhatsAppSessionStatus(
                         userId,
                         "expired",
                     ).catch(console.error);
+
+                    console.log(
+                        `[CONNECTION] Será necessário autenticar novamente: ${userId}.`,
+                    );
                 }
             }
         });
