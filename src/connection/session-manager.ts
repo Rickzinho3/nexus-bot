@@ -1,14 +1,17 @@
 
 import {
     connectWhatsApp,
+    getWhatsAppPhoneNumber,
     getWhatsAppQR,
     getWhatsAppSocket,
     stopWhatsApp,
+    toInternationalPhone,
 } from "./whatsapp.js";
 
 import {
     getWhatsAppSession,
-    getWhatsAppSessionsToRestore
+    getWhatsAppSessionsToRestore,
+    updateWhatsAppPhoneNumber,
 } from "../database/whatsapp-sessions.js";
 
 export async function startSession(
@@ -39,10 +42,17 @@ export async function getSessionStatus(
     }
 
     const session = await getWhatsAppSession(userId);
+    const livePhone = getWhatsAppPhoneNumber(userId);
+    const storedPhone = toInternationalPhone(session?.phone_number);
+    const phoneNumber = livePhone ?? storedPhone;
+
+    if (livePhone && livePhone !== session?.phone_number) {
+        await updateWhatsAppPhoneNumber(userId, livePhone);
+    }
 
     return {
         status: session?.status ?? "disconnected",
-        phoneNumber: session?.phone_number ?? null,
+        phoneNumber,
     };
 }
 

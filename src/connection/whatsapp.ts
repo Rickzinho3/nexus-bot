@@ -89,6 +89,44 @@ export function getWhatsAppQR(
     return sessions.get(userId)?.qrImage ?? null;
 }
 
+/**
+ * Converte o identificador do WhatsApp para o formato internacional (+E.164).
+ * Ignora LIDs, que não são o número de telefone.
+ */
+export function toInternationalPhone(
+    value: string | undefined | null,
+): string | null {
+    if (!value) return null;
+
+    const trimmed = value.trim();
+
+    if (!trimmed || trimmed.toLowerCase().includes("@lid")) {
+        return null;
+    }
+
+    const localPart = trimmed.split("@")[0]?.split(":")[0] ?? "";
+    const digits = localPart.replace(/\D/g, "");
+
+    if (!/^[1-9]\d{7,14}$/.test(digits)) {
+        return null;
+    }
+
+    return `+${digits}`;
+}
+
+export function getWhatsAppPhoneNumber(
+    userId: string,
+): string | null {
+    const user = sessions.get(userId)?.sock?.user;
+
+    if (!user) return null;
+
+    return (
+        toInternationalPhone(user.phoneNumber) ??
+        toInternationalPhone(user.id)
+    );
+}
+
 // DESCONECTAR SESSÃO
 
 export async function stopWhatsApp(
@@ -313,7 +351,9 @@ export async function connectWhatsApp(
                         "connected",
                     );
 
-                    const phoneNumber = sock.user?.id.split(":")[0];
+                    const phoneNumber =
+                        toInternationalPhone(sock.user?.phoneNumber) ??
+                        toInternationalPhone(sock.user?.id);
 
                     if (phoneNumber) {
                         await updateWhatsAppPhoneNumber(
