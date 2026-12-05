@@ -1,30 +1,35 @@
-// import { pool } from "./index.js";
+import { pool } from "./index.js";
 
-// export interface BotPersonality {
-//     personality: string;
-// }
+const DEFAULT_BOT_PERSONALITY =
+    "Sem preferências adicionais.";
 
-// export async function getBotPersonality(
-//     userId: string
-// ): Promise<string> {
-//     if (!userId.trim()) {
-//         throw new Error("[BOTPERSONALITY] userID inválido");
-//     }
+export async function getBotPersonality(
+    userId: string,
+): Promise<string> {
+    if (!userId?.trim()) {
+        throw new Error("[SETTINGS] userId inválido.");
+    }
 
-//     const result = await pool.query<{ personality: string }>(
-//         `
-//         SELECT bot_personality
-//         FROM global_settings
-//         WHERE user_id = $1
-//         LIMIT 1`, 
-//         [userId]
-//     )
+    try {
+        const result = await pool.query<{
+            bot_personality: string | null;
+        }>(
+            `SELECT bot_personality
+             FROM global_settings
+             WHERE user_id = $1
+             LIMIT 1`,
+            [userId],
+        );
 
-//     const botPersonality = result.rows[0];
+        return result.rows[0]?.bot_personality?.trim()
+            || DEFAULT_BOT_PERSONALITY;
 
-//     if (!botPersonality) {
-//         return 'Sem preferências salvas';
-//     }
+    } catch (error) {
+        console.error(
+            `[SETTINGS] Erro ao buscar personalidade (${userId}):`,
+            error,
+        );
 
-//     return botPersonality.personality;
-// }
+        return DEFAULT_BOT_PERSONALITY;
+    }
+}
