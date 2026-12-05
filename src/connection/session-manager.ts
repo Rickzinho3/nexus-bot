@@ -4,6 +4,7 @@ import {
     getWhatsAppPhoneNumber,
     getWhatsAppQR,
     getWhatsAppSocket,
+    getWhatsAppQRValue,
     stopWhatsApp,
     toInternationalPhone,
 } from "./whatsapp.js";
@@ -64,6 +65,16 @@ export function getSessionQR(
     }
 
     return getWhatsAppQR(userId);
+}
+
+export function getSessionQRValue(
+    userId: string,
+): string | null {
+    if (!userId?.trim()) {
+        throw new Error("[SESSION MANAGER] userId inválido.");
+    }
+
+    return getWhatsAppQRValue(userId);
 }
 
 export async function stopSession(

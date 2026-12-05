@@ -13,6 +13,7 @@ import {
     startSession,
     getSessionStatus,
     getSessionQR,
+    getSessionQRValue,
     stopSession,
 } from "../connection/session-manager.js";
 
@@ -172,12 +173,29 @@ const server = createServer(async (request, response) => {
             return sendJSON(response, 200, session);
         }
 
+        // // Obter QR Code.
+        // if (method === "GET" && path === "/sessions/qr") {
+        //     const qrImage = getSessionQR(userId);
+
+        //     return sendJSON(response, 200, {
+        //         qrImage,
+        //     });
+        // }
+
         // Obter QR Code.
         if (method === "GET" && path === "/sessions/qr") {
             const qrImage = getSessionQR(userId);
+            const qrValue = getSessionQRValue(userId);
+
+            if (!qrImage || !qrValue) {
+                return sendJSON(response, 404, {
+                    error: "QR Code ainda não está disponível.",
+                });
+            }
 
             return sendJSON(response, 200, {
                 qrImage,
+                qrValue,
             });
         }
 

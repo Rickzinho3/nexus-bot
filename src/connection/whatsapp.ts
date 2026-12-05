@@ -36,6 +36,7 @@ interface SessionRuntime {
     offlineBatchInterval?: NodeJS.Timeout;
     isConnecting: boolean;
     qrImage?: string;
+    qrValue?: string;
     manualDisconnect: boolean;
 }
 
@@ -88,6 +89,12 @@ export function getWhatsAppQR(
     userId: string,
 ): string | null {
     return sessions.get(userId)?.qrImage ?? null;
+}
+
+export function getWhatsAppQRValue(
+    userId: string,
+): string | null {
+    return sessions.get(userId)?.qrValue ?? null;
 }
 
 /**
@@ -147,6 +154,7 @@ export async function stopWhatsApp(
 
     runtime.manualDisconnect = true;
     runtime.qrImage = undefined;
+    runtime.qrValue = undefined;
 
     if (runtime.reconnectTimeout) {
         clearTimeout(runtime.reconnectTimeout);
@@ -308,6 +316,7 @@ export async function connectWhatsApp(
 
             if (qr) {
                 try {
+                    runtime.qrValue = qr;
                     runtime.qrImage = await QRCode.toDataURL(qr);
 
                     console.log(
@@ -348,6 +357,7 @@ export async function connectWhatsApp(
 
             if (connection === "open") {
                 runtime.qrImage = undefined;
+                runtime.qrValue = undefined;
                 runtime.manualDisconnect = false;
 
                 console.log(
@@ -450,6 +460,7 @@ export async function connectWhatsApp(
                 if (runtime.manualDisconnect) {
                     runtime.manualDisconnect = false;
                     runtime.qrImage = undefined;
+                    runtime.qrValue = undefined;
 
                     await updateWhatsAppSessionStatus(
                         userId,
@@ -499,6 +510,7 @@ export async function connectWhatsApp(
                     }
                 } else {
                     runtime.qrImage = undefined;
+                    runtime.qrValue = undefined;
 
                     console.log(
                         `[CONNECTION] Sessão rejeitada pelo WhatsApp (${statusCode}).`,
