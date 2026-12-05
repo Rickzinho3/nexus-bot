@@ -283,6 +283,15 @@ export async function connectWhatsApp(
         sock.ev.on("connection.update", async (update) => {
             const { connection, lastDisconnect, qr } = update;
 
+            console.log("[CONNECTION DEBUG]", {
+            userId,
+            connection: update.connection ?? null,
+            hasQr: Boolean(update.qr),
+            receivedPendingNotifications:
+                    update.receivedPendingNotifications ?? null,
+                isNewLogin: update.isNewLogin ?? null,
+            });
+
             if (update.receivedPendingNotifications !== undefined) {
                 console.log(
                     `[${logTime()}] [CONNECTION] Pending notifications:`,
