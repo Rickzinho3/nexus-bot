@@ -319,16 +319,19 @@ export async function connectWhatsApp(
             }
 
             // CONECTANDO
-
             if (connection === "connecting") {
                 console.log(
                     `\n[${logTime()}] [CONNECTION] Conectando usuário ${userId} ao WhatsApp...`,
                 );
 
-                await updateWhatsAppSessionStatus(
-                    userId,
-                    "connecting",
-                ).catch(console.error);
+                // Se já existe um QR disponível, mantém o status waiting_qr.
+                // Assim, o frontend continua buscando novos QR codes.
+                if (!runtime.qrImage) {
+                    await updateWhatsAppSessionStatus(
+                        userId,
+                        "connecting",
+                    ).catch(console.error);
+                }
             }
 
             // CONECTADO
