@@ -77,14 +77,9 @@ export async function applyWarningAction(
                 "remove",
             );
 
-            const punishmentMessage =
-                actionOnLimit === "restrict"
-                    ? "foi removido temporariamente do grupo."
-                    : "foi removido do grupo.";
-
             await sock.sendMessage(groupJid, {
                 text:
-                    `🚫 ${mention} atingiu o limite de advertências e ${punishmentMessage}\n` +
+                    `🚫 ${mention} atingiu o limite de advertências e foi removido do grupo.\n` +
                     `Total: ${warningCount}/${maxWarnings}`,
                 mentions: [participantJid],
             });
