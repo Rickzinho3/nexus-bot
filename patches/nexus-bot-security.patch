@@ -1,0 +1,307 @@
+diff --git a/src/api/server.ts b/src/api/server.ts
+index 0b00dc9..1bada84 100644
+--- a/src/api/server.ts
++++ b/src/api/server.ts
+@@ -25,6 +25,15 @@ import {
+ 
+ const PORT = Number(process.env.PORT) || 8080;
+ const MAX_BODY_SIZE = 16 * 1024;
++const MAX_REQUESTS_PER_WINDOW = 60;
++const RATE_LIMIT_WINDOW_MS = 60_000;
++
++interface RateLimitState {
++    count: number;
++    resetAt: number;
++}
++
++const rateLimits = new Map<string, RateLimitState>();
+ 
+ function sendJSON(
+     response: ServerResponse,
+@@ -42,10 +51,16 @@ function sendJSON(
+ function authenticateRequest(
+     request: IncomingMessage,
+ ): boolean {
+-    const secret = process.env.API_SECRET_TOKEN;
++    const secret = process.env.API_SECRET_TOKEN?.trim();
+     const authorization = request.headers.authorization;
+ 
+-    if (!secret || !authorization) {
++    if (
++        !secret ||
++        secret.length > 4096 ||
++        /[\r\n]/.test(secret) ||
++        typeof authorization !== "string" ||
++        authorization.length > 4096
++    ) {
+         return false;
+     }
+ 
+@@ -68,12 +83,61 @@ function getUserId(
+         return null;
+     }
+ 
+-    return userId.trim();
++    const normalizedUserId = userId.trim();
++
++    if (!/^[A-Za-z0-9._-]{1,128}$/.test(normalizedUserId)) {
++        return null;
++    }
++
++    return normalizedUserId;
++}
++
++function getClientAddress(request: IncomingMessage): string {
++    return request.socket.remoteAddress ?? "unknown";
++}
++
++function isRateLimited(request: IncomingMessage): boolean {
++    const now = Date.now();
++    const key = getClientAddress(request);
++    const current = rateLimits.get(key);
++
++    if (!current || current.resetAt <= now) {
++        rateLimits.set(key, {
++            count: 1,
++            resetAt: now + RATE_LIMIT_WINDOW_MS,
++        });
++        return false;
++    }
++
++    current.count += 1;
++
++    if (rateLimits.size > 1_000) {
++        for (const [address, state] of rateLimits) {
++            if (state.resetAt <= now) rateLimits.delete(address);
++        }
++    }
++
++    return current.count > MAX_REQUESTS_PER_WINDOW;
+ }
+ 
+ async function readJSONBody(
+     request: IncomingMessage,
+ ): Promise<Record<string, unknown>> {
++    const contentLength = Number(request.headers["content-length"] ?? 0);
++
++    if (!Number.isFinite(contentLength) || contentLength > MAX_BODY_SIZE) {
++        throw new Error("Corpo da requisição muito grande.");
++    }
++
++    const contentType = request.headers["content-type"];
++
++    if (
++        typeof contentType !== "string" ||
++        !contentType.toLowerCase().startsWith("application/json")
++    ) {
++        throw new Error("Content-Type inválido.");
++    }
++
+     const chunks: Buffer[] = [];
+     let totalSize = 0;
+ 
+@@ -125,6 +189,13 @@ const server = createServer(async (request, response) => {
+         });
+     }
+ 
++    if (isRateLimited(request)) {
++        response.setHeader("Retry-After", "60");
++        return sendJSON(response, 429, {
++            error: "Muitas requisições. Tente novamente mais tarde.",
++        });
++    }
++
+     // Autenticação server-to-server.
+     if (!authenticateRequest(request)) {
+         return sendJSON(response, 401, {
+@@ -263,7 +334,8 @@ const server = createServer(async (request, response) => {
+             error instanceof SyntaxError ||
+             errorMessage === "Corpo da requisição muito grande." ||
+             errorMessage === "Corpo da requisição vazio." ||
+-            errorMessage === "Corpo JSON inválido."
++            errorMessage === "Corpo JSON inválido." ||
++            errorMessage === "Content-Type inválido."
+         ) {
+             return sendJSON(response, 400, {
+                 error: "Requisição inválida.",
+diff --git a/src/connection/whatsapp.ts b/src/connection/whatsapp.ts
+index 7962db0..cbd9d1d 100644
+--- a/src/connection/whatsapp.ts
++++ b/src/connection/whatsapp.ts
+@@ -783,41 +783,21 @@ export async function connectWhatsApp(
+ 
+         sock.ev.on("messages.upsert", async (event) => {
+             console.log(
+-                `\n[${logTime()}] [MESSAGES] Evento recebido! Usuário: ${userId}`,
++                `[${logTime()}] [MESSAGES] Evento recebido: ${event.type} (${event.messages.length} mensagem(ns)).`,
+             );
+ 
+-            console.log("[MESSAGES] Tipo:", event.type);
+-            console.log("[MESSAGES] Quantidade:", event.messages.length);
+-
+             for (const message of event.messages) {
+-                console.log("[MESSAGES] Dados:", {
+-                    jid: message.key.remoteJid,
+-                    fromMe: message.key.fromMe,
+-                    messageId: message.key.id,
+-                    hasContent: !!message.message,
+-                });
+-
+                 if (event.type !== "notify") {
+-                    console.log(
+-                        "[MESSAGES] Evento ignorado: não é notify.",
+-                    );
+                     continue;
+                 }
+ 
+                 try {
+-                    console.log(
+-                        "[MESSAGES] Encaminhando para handleMessages...",
+-                    );
+-
+                     await handleMessages(
+                         sock,
+                         userId,
+                         message,
+                     );
+ 
+-                    console.log(
+-                        "[MESSAGES] Processamento concluído.",
+-                    );
+                 } catch (error) {
+                     console.error(
+                         `[${logTime()}] [MESSAGES] Erro ao processar mensagem:`,
+diff --git a/src/handlers/messages.ts b/src/handlers/messages.ts
+index 4d2bcbc..827d19f 100644
+--- a/src/handlers/messages.ts
++++ b/src/handlers/messages.ts
+@@ -160,9 +160,6 @@ export async function handleMessages(
+         );
+     }
+ 
+-    console.log("[DEBUG] Texto recebido:", JSON.stringify(text));
+-    console.log("[DEBUG] Prefixo configurado:", JSON.stringify(prefix));
+-
+     // IGNORAR MENSAGENS SEM PREFIXO
+     if (!text.startsWith(prefix)) {
+         await recordMessageProcessed(
+@@ -172,12 +169,9 @@ export async function handleMessages(
+             "Mensagem processada no grupo",
+         );
+ 
+-        console.log("[DEBUG] Ignorado: prefixo não encontrado.");
+         return;
+     }
+ 
+-    console.log("[DEBUG] Prefixo reconhecido!");
+-
+     // IDENTIFICAR COMANDO E ARGUMENTOS
+     const [commandName, ...args] = text
+         .slice(prefix.length)
+@@ -192,16 +186,11 @@ export async function handleMessages(
+             "Mensagem processada no grupo",
+         );
+ 
+-        console.log("[DEBUG] Nome do comando vazio.");
+         return;
+     }
+ 
+-    console.log("[DEBUG] Comando procurado:", commandName);
+-
+     const command = getCommand(commandName.toLowerCase());
+ 
+-    console.log("[DEBUG] Comando encontrado:", !!command);
+-
+     if (!command) {
+         await recordMessageProcessed(
+             userId,
+@@ -220,15 +209,11 @@ export async function handleMessages(
+         `Comando ${prefix}${command.name} processado`,
+     );
+ 
+-    console.log(`[COMMAND] ${command.name} | Grupo: ${jid}`);
+-
+     // VERIFICAR PERMISSÕES
+     if (
+         command.permission === "owner" &&
+         !isOwner(message)
+     ) {
+-        console.log("[DEBUG] Comando bloqueado: usuário não é owner.");
+-
+         await sock.sendMessage(
+             jid,
+             {
+@@ -242,8 +227,6 @@ export async function handleMessages(
+ 
+     // EXECUTAR COMANDO
+     try {
+-        console.log("[DEBUG] Executando comando:", command.name);
+-
+         await command.execute({
+             sock,
+             userId,
+@@ -262,7 +245,6 @@ export async function handleMessages(
+             },
+         });
+ 
+-        console.log("[DEBUG] Comando executado com sucesso.");
+     } catch (error) {
+         console.error(
+             `[COMMANDS] Erro ao executar ${commandName}:`,
+diff --git a/src/handlers/moderation.ts b/src/handlers/moderation.ts
+index f3c7d7f..d337102 100644
+--- a/src/handlers/moderation.ts
++++ b/src/handlers/moderation.ts
+@@ -94,42 +94,29 @@ export async function handleAntiLink(
+     text: string,
+ ): Promise<boolean> {
+     try {
+-        console.log("[ANTI-LINK] Verificando grupo:", jid);
+-
+         const settings = await getModerationSettings(userId, jid);
+ 
+-        console.log("[ANTI-LINK] Configurações:", settings);
+-
+         if (!settings?.antiLinkEnabled) {
+             console.log("[ANTI-LINK] Desativado ou sem configuração.");
+             return false;
+         }
+ 
+-        const links = extractLinks(text);
+-
+-        console.log("[ANTI-LINK] Texto:", text);
+-        console.log("[ANTI-LINK] Links encontrados:", links);
+-
+         const blocked = containsBlockedLink(
+             text,
+             settings.allowAllLinks,
+             settings.allowedDomains,
+         );
+ 
+-        console.log("[ANTI-LINK] Link bloqueado:", blocked);
+-
+         if (!blocked) return false;
+ 
+         const participantJid = message.key.participant;
+ 
+         if (!participantJid) {
+-            console.log("[ANTI-LINK] Participante não identificado.");
+             return false;
+         }
+ 
+         // Ignorar mensagens enviadas pelo próprio número do bot.
+         if (message.key.fromMe) {
+-            console.log("[ANTI-LINK] Mensagem do próprio bot.");
+             return false;
+         }
+ 
+@@ -140,8 +127,6 @@ export async function handleAntiLink(
+             participantJid,
+         );
+ 
+-        console.log("[ANTI-LINK] É administrador:", admin);
+-
+         if (admin) return false;
+ 
+         // Restrição direta ainda não implementada.
+

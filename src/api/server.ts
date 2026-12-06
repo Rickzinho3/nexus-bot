@@ -25,6 +25,15 @@ import {
 
 const PORT = Number(process.env.PORT) || 8080;
 const MAX_BODY_SIZE = 16 * 1024;
+const MAX_REQUESTS_PER_WINDOW = 60;
+const RATE_LIMIT_WINDOW_MS = 60_000;
+
+interface RateLimitState {
+    count: number;
+    resetAt: number;
+}
+
+const rateLimits = new Map<string, RateLimitState>();
 
 function sendJSON(
     response: ServerResponse,
@@ -42,10 +51,16 @@ function sendJSON(
 function authenticateRequest(
     request: IncomingMessage,
 ): boolean {
-    const secret = process.env.API_SECRET_TOKEN;
+    const secret = process.env.API_SECRET_TOKEN?.trim();
     const authorization = request.headers.authorization;
 
-    if (!secret || !authorization) {
+    if (
+        !secret ||
+        secret.length > 4096 ||
+        /[\r\n]/.test(secret) ||
+        typeof authorization !== "string" ||
+        authorization.length > 4096
+    ) {
         return false;
     }
 
@@ -68,12 +83,61 @@ function getUserId(
         return null;
     }
 
-    return userId.trim();
+    const normalizedUserId = userId.trim();
+
+    if (!/^[A-Za-z0-9._-]{1,128}$/.test(normalizedUserId)) {
+        return null;
+    }
+
+    return normalizedUserId;
+}
+
+function getClientAddress(request: IncomingMessage): string {
+    return request.socket.remoteAddress ?? "unknown";
+}
+
+function isRateLimited(request: IncomingMessage): boolean {
+    const now = Date.now();
+    const key = getClientAddress(request);
+    const current = rateLimits.get(key);
+
+    if (!current || current.resetAt <= now) {
+        rateLimits.set(key, {
+            count: 1,
+            resetAt: now + RATE_LIMIT_WINDOW_MS,
+        });
+        return false;
+    }
+
+    current.count += 1;
+
+    if (rateLimits.size > 1_000) {
+        for (const [address, state] of rateLimits) {
+            if (state.resetAt <= now) rateLimits.delete(address);
+        }
+    }
+
+    return current.count > MAX_REQUESTS_PER_WINDOW;
 }
 
 async function readJSONBody(
     request: IncomingMessage,
 ): Promise<Record<string, unknown>> {
+    const contentLength = Number(request.headers["content-length"] ?? 0);
+
+    if (!Number.isFinite(contentLength) || contentLength > MAX_BODY_SIZE) {
+        throw new Error("Corpo da requisição muito grande.");
+    }
+
+    const contentType = request.headers["content-type"];
+
+    if (
+        typeof contentType !== "string" ||
+        !contentType.toLowerCase().startsWith("application/json")
+    ) {
+        throw new Error("Content-Type inválido.");
+    }
+
     const chunks: Buffer[] = [];
     let totalSize = 0;
 
@@ -122,6 +186,13 @@ const server = createServer(async (request, response) => {
         return sendJSON(response, 200, {
             status: "online",
             service: "Nexus Bot API",
+        });
+    }
+
+    if (isRateLimited(request)) {
+        response.setHeader("Retry-After", "60");
+        return sendJSON(response, 429, {
+            error: "Muitas requisições. Tente novamente mais tarde.",
         });
     }
 
@@ -263,7 +334,8 @@ const server = createServer(async (request, response) => {
             error instanceof SyntaxError ||
             errorMessage === "Corpo da requisição muito grande." ||
             errorMessage === "Corpo da requisição vazio." ||
-            errorMessage === "Corpo JSON inválido."
+            errorMessage === "Corpo JSON inválido." ||
+            errorMessage === "Content-Type inválido."
         ) {
             return sendJSON(response, 400, {
                 error: "Requisição inválida.",

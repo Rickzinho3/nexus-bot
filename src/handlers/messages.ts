@@ -160,9 +160,6 @@ export async function handleMessages(
         );
     }
 
-    console.log("[DEBUG] Texto recebido:", JSON.stringify(text));
-    console.log("[DEBUG] Prefixo configurado:", JSON.stringify(prefix));
-
     // IGNORAR MENSAGENS SEM PREFIXO
     if (!text.startsWith(prefix)) {
         await recordMessageProcessed(
@@ -172,11 +169,8 @@ export async function handleMessages(
             "Mensagem processada no grupo",
         );
 
-        console.log("[DEBUG] Ignorado: prefixo não encontrado.");
         return;
     }
-
-    console.log("[DEBUG] Prefixo reconhecido!");
 
     // IDENTIFICAR COMANDO E ARGUMENTOS
     const [commandName, ...args] = text
@@ -192,15 +186,10 @@ export async function handleMessages(
             "Mensagem processada no grupo",
         );
 
-        console.log("[DEBUG] Nome do comando vazio.");
         return;
     }
 
-    console.log("[DEBUG] Comando procurado:", commandName);
-
     const command = getCommand(commandName.toLowerCase());
-
-    console.log("[DEBUG] Comando encontrado:", !!command);
 
     if (!command) {
         await recordMessageProcessed(
@@ -220,15 +209,11 @@ export async function handleMessages(
         `Comando ${prefix}${command.name} processado`,
     );
 
-    console.log(`[COMMAND] ${command.name} | Grupo: ${jid}`);
-
     // VERIFICAR PERMISSÕES
     if (
         command.permission === "owner" &&
         !isOwner(message)
     ) {
-        console.log("[DEBUG] Comando bloqueado: usuário não é owner.");
-
         await sock.sendMessage(
             jid,
             {
@@ -242,8 +227,6 @@ export async function handleMessages(
 
     // EXECUTAR COMANDO
     try {
-        console.log("[DEBUG] Executando comando:", command.name);
-
         await command.execute({
             sock,
             userId,
@@ -262,7 +245,6 @@ export async function handleMessages(
             },
         });
 
-        console.log("[DEBUG] Comando executado com sucesso.");
     } catch (error) {
         console.error(
             `[COMMANDS] Erro ao executar ${commandName}:`,

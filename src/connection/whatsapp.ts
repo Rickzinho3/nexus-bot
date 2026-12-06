@@ -783,41 +783,21 @@ export async function connectWhatsApp(
 
         sock.ev.on("messages.upsert", async (event) => {
             console.log(
-                `\n[${logTime()}] [MESSAGES] Evento recebido! Usuário: ${userId}`,
+                `[${logTime()}] [MESSAGES] Evento recebido: ${event.type} (${event.messages.length} mensagem(ns)).`,
             );
 
-            console.log("[MESSAGES] Tipo:", event.type);
-            console.log("[MESSAGES] Quantidade:", event.messages.length);
-
             for (const message of event.messages) {
-                console.log("[MESSAGES] Dados:", {
-                    jid: message.key.remoteJid,
-                    fromMe: message.key.fromMe,
-                    messageId: message.key.id,
-                    hasContent: !!message.message,
-                });
-
                 if (event.type !== "notify") {
-                    console.log(
-                        "[MESSAGES] Evento ignorado: não é notify.",
-                    );
                     continue;
                 }
 
                 try {
-                    console.log(
-                        "[MESSAGES] Encaminhando para handleMessages...",
-                    );
-
                     await handleMessages(
                         sock,
                         userId,
                         message,
                     );
 
-                    console.log(
-                        "[MESSAGES] Processamento concluído.",
-                    );
                 } catch (error) {
                     console.error(
                         `[${logTime()}] [MESSAGES] Erro ao processar mensagem:`,

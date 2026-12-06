@@ -94,21 +94,12 @@ export async function handleAntiLink(
     text: string,
 ): Promise<boolean> {
     try {
-        console.log("[ANTI-LINK] Verificando grupo:", jid);
-
         const settings = await getModerationSettings(userId, jid);
-
-        console.log("[ANTI-LINK] Configurações:", settings);
 
         if (!settings?.antiLinkEnabled) {
             console.log("[ANTI-LINK] Desativado ou sem configuração.");
             return false;
         }
-
-        const links = extractLinks(text);
-
-        console.log("[ANTI-LINK] Texto:", text);
-        console.log("[ANTI-LINK] Links encontrados:", links);
 
         const blocked = containsBlockedLink(
             text,
@@ -116,20 +107,16 @@ export async function handleAntiLink(
             settings.allowedDomains,
         );
 
-        console.log("[ANTI-LINK] Link bloqueado:", blocked);
-
         if (!blocked) return false;
 
         const participantJid = message.key.participant;
 
         if (!participantJid) {
-            console.log("[ANTI-LINK] Participante não identificado.");
             return false;
         }
 
         // Ignorar mensagens enviadas pelo próprio número do bot.
         if (message.key.fromMe) {
-            console.log("[ANTI-LINK] Mensagem do próprio bot.");
             return false;
         }
 
@@ -139,8 +126,6 @@ export async function handleAntiLink(
             jid,
             participantJid,
         );
-
-        console.log("[ANTI-LINK] É administrador:", admin);
 
         if (admin) return false;
 
