@@ -103,6 +103,7 @@ const warn: Command = {
 
         await applyWarningAction(
             sock,
+            userId,
             jid,
             participantJid,
             result,

@@ -2,6 +2,7 @@
 import type { WASocket } from "@whiskeysockets/baileys";
 
 import { getWelcomeSettings } from "../database/welcome.js";
+import { logActivityEvent } from "../database/activity.js";
 
 interface ParticipantUpdate {
     id: string;
@@ -19,6 +20,16 @@ export async function handleWelcome(
     if (update.action !== "add") return;
 
     try {
+        for (const participant of update.participants) {
+            await logActivityEvent({
+                userId,
+                groupJid: update.id,
+                eventType: "member_joined",
+                participantName: null,
+                description: "Participante entrou no grupo",
+            });
+        }
+
         const settings = await getWelcomeSettings(userId, update.id);
 
         if (
@@ -59,6 +70,7 @@ export async function handleWelcome(
             console.log(
                 `[WELCOME] ${participantJid} | Grupo: ${settings.groupName} | Usuário: ${userId}`,
             );
+
         }
     } catch (error) {
         console.error("[WELCOME] Erro ao enviar boas-vindas:", error);

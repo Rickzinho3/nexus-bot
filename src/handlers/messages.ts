@@ -12,7 +12,7 @@ import { getCommandPrefix } from "../database/settings.js";
 import { registerGroupMessage } from "../database/ranking.js";
 import { getGroupSettings } from "../database/group-settings.js";
 
-import { handleAntiLink } from "./moderation.js";
+import { handleAntiLink, handleAntiSpam } from "./moderation.js";
 
 async function recordMessageProcessed(
     userId: string,
@@ -138,6 +138,17 @@ export async function handleMessages(
 
         return;
     }
+
+    // ANTI-SPAM
+    const wasSpam = await handleAntiSpam(
+        sock,
+        userId,
+        jid,
+        message,
+        text,
+    );
+
+    if (wasSpam) return;
 
     // ANTI-LINK
     const wasModerated = await handleAntiLink(

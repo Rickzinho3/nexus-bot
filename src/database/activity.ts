@@ -7,7 +7,9 @@ export type ActivityEventType =
     | "message_removed"
     | "warning_applied"
     | "member_joined"
-    | "member_left";
+    | "member_left"
+    | "spam_detected"
+    | "restriction_applied";
 
 interface LogActivityInput {
     userId: string;

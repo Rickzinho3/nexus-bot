@@ -1,9 +1,12 @@
 
 import type { WASocket } from "@whiskeysockets/baileys";
 import type { WarningResult } from "../database/warnings.js";
+import { logActivityEvent } from "../database/activity.js";
+import { restrictGroupTemporarily } from "./restriction.js";
 
 export async function applyWarningAction(
     sock: WASocket,
+    userId: string,
     groupJid: string,
     participantJid: string,
     warning: WarningResult,
@@ -13,6 +16,18 @@ export async function applyWarningAction(
         maxWarnings,
         actionOnLimit,
     } = warning;
+
+    try {
+        await logActivityEvent({
+            userId,
+            groupJid,
+            eventType: "warning_applied",
+            participantName: null,
+            description: "Advertência aplicada",
+        });
+    } catch (error) {
+        console.error("[ACTIVITY] Erro ao registrar advertência:", error);
+    }
 
     if (warningCount < maxWarnings) {
         return;
@@ -31,7 +46,30 @@ export async function applyWarningAction(
         return;
     }
 
-    if (actionOnLimit === "restrict" || actionOnLimit === "remove") {
+    if (actionOnLimit === "restrict") {
+        try {
+            await restrictGroupTemporarily(sock, groupJid, 60);
+            await logActivityEvent({
+                userId,
+                groupJid,
+                eventType: "restriction_applied",
+                participantName: null,
+                description: "Grupo restringido temporariamente",
+            });
+
+            await sock.sendMessage(groupJid, {
+                text:
+                    `🚫 O grupo foi restringido temporariamente após ${mention} ` +
+                    `atingir ${warningCount}/${maxWarnings} advertências.`,
+            });
+        } catch (error) {
+            console.error("[WARNINGS] Erro ao restringir grupo:", error);
+        }
+
+        return;
+    }
+
+    if (actionOnLimit === "remove") {
         try {
             await sock.groupParticipantsUpdate(
                 groupJid,

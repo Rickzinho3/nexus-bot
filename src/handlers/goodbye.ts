@@ -2,6 +2,7 @@
 import type { WASocket } from "@whiskeysockets/baileys";
 
 import { getGoodbyeSettings } from "../database/goodbye.js";
+import { logActivityEvent } from "../database/activity.js";
 
 interface ParticipantUpdate {
     id: string;
@@ -19,6 +20,16 @@ export async function handleGoodbye(
     if (update.action !== "remove") return;
 
     try {
+        for (const participant of update.participants) {
+            await logActivityEvent({
+                userId,
+                groupJid: update.id,
+                eventType: "member_left",
+                participantName: null,
+                description: "Participante saiu do grupo",
+            });
+        }
+
         const settings = await getGoodbyeSettings(userId, update.id);
 
         if (
@@ -54,6 +65,7 @@ export async function handleGoodbye(
             console.log(
                 `[GOODBYE] ${participantJid} | Grupo: ${settings.groupName} | Usuário: ${userId}`,
             );
+
         }
     } catch (error) {
         console.error("[GOODBYE] Erro ao enviar despedida:", error);

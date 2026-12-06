@@ -4,9 +4,14 @@ import type {
     WAMessage,
 } from "@whiskeysockets/baileys";
 
-import { getModerationSettings } from "../database/moderation.js";
+import {
+    getModerationSettings,
+    type ModerationSettings,
+} from "../database/moderation.js";
 import { addWarning } from "../database/warnings.js";
+import { logActivityEvent } from "../database/activity.js";
 import { applyWarningAction } from "./warning-actions.js";
+import { restrictGroupTemporarily } from "./restriction.js";
 
 const URL_REGEX =
     /(?:https?:\/\/|www\.)[^\s<>{}]+|(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s<>{}]*)?/gi;
@@ -86,6 +91,186 @@ async function isGroupAdmin(
     );
 }
 
+interface SpamState {
+    timestamps: number[];
+    fingerprints: Map<string, number[]>;
+    lastActionAt: number;
+}
+
+const spamStates = new Map<string, SpamState>();
+
+function getSpamState(key: string): SpamState {
+    const state = spamStates.get(key) ?? {
+        timestamps: [],
+        fingerprints: new Map<string, number[]>(),
+        lastActionAt: 0,
+    };
+
+    spamStates.set(key, state);
+    return state;
+}
+
+function messageFingerprint(text: string): string {
+    return text.trim().toLocaleLowerCase().replace(/\s+/g, " ");
+}
+
+async function recordActivity(
+    userId: string,
+    groupJid: string,
+    eventType: "link_blocked" | "message_removed" | "spam_detected" | "restriction_applied",
+    participantName: string | null,
+    description: string,
+): Promise<void> {
+    try {
+        await logActivityEvent({
+            userId,
+            groupJid,
+            eventType,
+            participantName,
+            description,
+        });
+    } catch (error) {
+        console.error("[ACTIVITY] Erro ao registrar moderação:", error);
+    }
+}
+
+async function removeMessage(
+    sock: WASocket,
+    groupJid: string,
+    message: WAMessage,
+): Promise<void> {
+    await sock.sendMessage(groupJid, { delete: message.key });
+}
+
+export async function handleAntiSpam(
+    sock: WASocket,
+    userId: string,
+    jid: string,
+    message: WAMessage,
+    text: string,
+): Promise<boolean> {
+    let settings: ModerationSettings | null;
+
+    try {
+        settings = await getModerationSettings(userId, jid);
+    } catch (error) {
+        console.error("[ANTI-SPAM] Erro ao obter configurações:", error);
+        return false;
+    }
+
+    if (!settings?.antiSpamEnabled || message.key.fromMe) return false;
+
+    const participantJid = message.key.participant;
+
+    if (!participantJid) return false;
+
+    try {
+        if (await isGroupAdmin(sock, jid, participantJid)) return false;
+    } catch (error) {
+        console.error("[ANTI-SPAM] Erro ao verificar administrador:", error);
+        return false;
+    }
+
+    const now = Date.now();
+    const intervalMs = Math.max(1, settings.intervalSeconds) * 1_000;
+    const stateKey = `${userId}:${jid}:${participantJid}`;
+    const state = getSpamState(stateKey);
+    const cutoff = now - intervalMs;
+
+    state.timestamps = state.timestamps.filter((timestamp) => timestamp >= cutoff);
+    state.timestamps.push(now);
+
+    const fingerprint = messageFingerprint(text);
+    const repeated = state.fingerprints.get(fingerprint) ?? [];
+    const recentRepeated = repeated.filter((timestamp) => timestamp >= cutoff);
+    recentRepeated.push(now);
+    state.fingerprints.set(fingerprint, recentRepeated);
+
+    for (const [key, timestamps] of state.fingerprints) {
+        if (timestamps.every((timestamp) => timestamp < cutoff)) {
+            state.fingerprints.delete(key);
+        }
+    }
+
+    const exceededRate = state.timestamps.length >= Math.max(1, settings.maxMessages);
+    const repeatedTooOften =
+        fingerprint.length > 0 &&
+        recentRepeated.length >= Math.max(2, settings.repeatedMessages);
+
+    if (!exceededRate && !repeatedTooOften) return false;
+
+    await recordActivity(
+        userId,
+        jid,
+        "spam_detected",
+        message.pushName?.trim() || null,
+        "Spam detectado",
+    );
+
+    const shouldAct = now - state.lastActionAt >= intervalMs;
+    state.lastActionAt = now;
+
+    if (settings.spamAction === "delete") {
+        await removeMessage(sock, jid, message);
+        await recordActivity(
+            userId,
+            jid,
+            "message_removed",
+            message.pushName?.trim() || null,
+            "Mensagem removida por spam",
+        );
+        return true;
+    }
+
+    if (settings.spamAction === "restrict") {
+        if (shouldAct) {
+            try {
+                await restrictGroupTemporarily(
+                    sock,
+                    jid,
+                    settings.restrictionSeconds,
+                );
+                await recordActivity(
+                    userId,
+                    jid,
+                    "restriction_applied",
+                    message.pushName?.trim() || null,
+                    "Grupo restringido temporariamente por spam",
+                );
+            } catch (error) {
+                console.error("[ANTI-SPAM] Erro ao restringir grupo:", error);
+            }
+        }
+
+        await removeMessage(sock, jid, message);
+        return true;
+    }
+
+    if (shouldAct) {
+        const warning = await addWarning({
+            userId,
+            groupJid: jid,
+            participantJid,
+            participantName: message.pushName || "Participante",
+            reason: "Spam detectado.",
+        });
+
+        if (warning) {
+            await sock.sendMessage(jid, {
+                text:
+                    `⚠️ @${participantJid.split("@")[0]}: spam detectado.\n` +
+                    `${warning.message}\n\n` +
+                    `Advertências: ${warning.warningCount}/${warning.maxWarnings}`,
+                mentions: [participantJid],
+            });
+            await applyWarningAction(sock, userId, jid, participantJid, warning);
+        }
+    }
+
+    await removeMessage(sock, jid, message);
+    return true;
+}
+
 export async function handleAntiLink(
     sock: WASocket,
     userId: string,
@@ -129,11 +314,32 @@ export async function handleAntiLink(
 
         if (admin) return false;
 
-        // Restrição direta ainda não implementada.
         if (settings.linkAction === "restrict") {
-            console.warn("[ANTI-LINK] Restrict ainda não implementado.");
-            return false;
+            try {
+                await restrictGroupTemporarily(
+                    sock,
+                    jid,
+                    settings.restrictionSeconds,
+                );
+                await recordActivity(
+                    userId,
+                    jid,
+                    "restriction_applied",
+                    message.pushName?.trim() || null,
+                    "Grupo restringido temporariamente por link",
+                );
+            } catch (error) {
+                console.error("[ANTI-LINK] Erro ao restringir grupo:", error);
+            }
         }
+
+        await recordActivity(
+            userId,
+            jid,
+            "link_blocked",
+            message.pushName?.trim() || null,
+            "Link bloqueado",
+        );
 
         // Registrar advertência quando a ação for warn.
         if (settings.linkAction === "warn") {
@@ -166,6 +372,7 @@ export async function handleAntiLink(
                     // Verificar e executar a punição automática.
                     await applyWarningAction(
                         sock,
+                        userId,
                         jid,
                         participantJid,
                         warning,
@@ -197,6 +404,14 @@ export async function handleAntiLink(
         await sock.sendMessage(jid, {
             delete: message.key,
         });
+
+        await recordActivity(
+            userId,
+            jid,
+            "message_removed",
+            message.pushName?.trim() || null,
+            "Mensagem removida por link bloqueado",
+        );
 
         console.log("[ANTI-LINK] Mensagem removida!");
 

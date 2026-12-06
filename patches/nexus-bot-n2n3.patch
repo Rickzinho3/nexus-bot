@@ -1,0 +1,468 @@
+diff --git a/src/database/activity.ts b/src/database/activity.ts
+index a0f37d3..d2c70c0 100644
+--- a/src/database/activity.ts
++++ b/src/database/activity.ts
+@@ -7,7 +7,9 @@ export type ActivityEventType =
+     | "message_removed"
+     | "warning_applied"
+     | "member_joined"
+-    | "member_left";
++    | "member_left"
++    | "spam_detected"
++    | "restriction_applied";
+ 
+ interface LogActivityInput {
+     userId: string;
+diff --git a/src/handlers/warning-actions.ts b/src/handlers/warning-actions.ts
+index c070bea..ed01a5c 100644
+--- a/src/handlers/warning-actions.ts
++++ b/src/handlers/warning-actions.ts
+@@ -1,9 +1,12 @@
+ 
+ import type { WASocket } from "@whiskeysockets/baileys";
+ import type { WarningResult } from "../database/warnings.js";
++import { logActivityEvent } from "../database/activity.js";
++import { restrictGroupTemporarily } from "./restriction.js";
+ 
+ export async function applyWarningAction(
+     sock: WASocket,
++    userId: string,
+     groupJid: string,
+     participantJid: string,
+     warning: WarningResult,
+@@ -14,6 +17,18 @@ export async function applyWarningAction(
+         actionOnLimit,
+     } = warning;
+ 
++    try {
++        await logActivityEvent({
++            userId,
++            groupJid,
++            eventType: "warning_applied",
++            participantName: null,
++            description: "Advertência aplicada",
++        });
++    } catch (error) {
++        console.error("[ACTIVITY] Erro ao registrar advertência:", error);
++    }
++
+     if (warningCount < maxWarnings) {
+         return;
+     }
+@@ -31,7 +46,30 @@ export async function applyWarningAction(
+         return;
+     }
+ 
+-    if (actionOnLimit === "restrict" || actionOnLimit === "remove") {
++    if (actionOnLimit === "restrict") {
++        try {
++            await restrictGroupTemporarily(sock, groupJid, 60);
++            await logActivityEvent({
++                userId,
++                groupJid,
++                eventType: "restriction_applied",
++                participantName: null,
++                description: "Grupo restringido temporariamente",
++            });
++
++            await sock.sendMessage(groupJid, {
++                text:
++                    `🚫 O grupo foi restringido temporariamente após ${mention} ` +
++                    `atingir ${warningCount}/${maxWarnings} advertências.`,
++            });
++        } catch (error) {
++            console.error("[WARNINGS] Erro ao restringir grupo:", error);
++        }
++
++        return;
++    }
++
++    if (actionOnLimit === "remove") {
+         try {
+             await sock.groupParticipantsUpdate(
+                 groupJid,
+diff --git a/src/handlers/moderation.ts b/src/handlers/moderation.ts
+index d337102..9875c80 100644
+--- a/src/handlers/moderation.ts
++++ b/src/handlers/moderation.ts
+@@ -4,9 +4,14 @@ import type {
+     WAMessage,
+ } from "@whiskeysockets/baileys";
+ 
+-import { getModerationSettings } from "../database/moderation.js";
++import {
++    getModerationSettings,
++    type ModerationSettings,
++} from "../database/moderation.js";
+ import { addWarning } from "../database/warnings.js";
++import { logActivityEvent } from "../database/activity.js";
+ import { applyWarningAction } from "./warning-actions.js";
++import { restrictGroupTemporarily } from "./restriction.js";
+ 
+ const URL_REGEX =
+     /(?:https?:\/\/|www\.)[^\s<>{}]+|(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s<>{}]*)?/gi;
+@@ -86,6 +91,186 @@ async function isGroupAdmin(
+     );
+ }
+ 
++interface SpamState {
++    timestamps: number[];
++    fingerprints: Map<string, number[]>;
++    lastActionAt: number;
++}
++
++const spamStates = new Map<string, SpamState>();
++
++function getSpamState(key: string): SpamState {
++    const state = spamStates.get(key) ?? {
++        timestamps: [],
++        fingerprints: new Map<string, number[]>(),
++        lastActionAt: 0,
++    };
++
++    spamStates.set(key, state);
++    return state;
++}
++
++function messageFingerprint(text: string): string {
++    return text.trim().toLocaleLowerCase().replace(/\s+/g, " ");
++}
++
++async function recordActivity(
++    userId: string,
++    groupJid: string,
++    eventType: "link_blocked" | "message_removed" | "spam_detected" | "restriction_applied",
++    participantName: string | null,
++    description: string,
++): Promise<void> {
++    try {
++        await logActivityEvent({
++            userId,
++            groupJid,
++            eventType,
++            participantName,
++            description,
++        });
++    } catch (error) {
++        console.error("[ACTIVITY] Erro ao registrar moderação:", error);
++    }
++}
++
++async function removeMessage(
++    sock: WASocket,
++    groupJid: string,
++    message: WAMessage,
++): Promise<void> {
++    await sock.sendMessage(groupJid, { delete: message.key });
++}
++
++export async function handleAntiSpam(
++    sock: WASocket,
++    userId: string,
++    jid: string,
++    message: WAMessage,
++    text: string,
++): Promise<boolean> {
++    let settings: ModerationSettings | null;
++
++    try {
++        settings = await getModerationSettings(userId, jid);
++    } catch (error) {
++        console.error("[ANTI-SPAM] Erro ao obter configurações:", error);
++        return false;
++    }
++
++    if (!settings?.antiSpamEnabled || message.key.fromMe) return false;
++
++    const participantJid = message.key.participant;
++
++    if (!participantJid) return false;
++
++    try {
++        if (await isGroupAdmin(sock, jid, participantJid)) return false;
++    } catch (error) {
++        console.error("[ANTI-SPAM] Erro ao verificar administrador:", error);
++        return false;
++    }
++
++    const now = Date.now();
++    const intervalMs = Math.max(1, settings.intervalSeconds) * 1_000;
++    const stateKey = `${userId}:${jid}:${participantJid}`;
++    const state = getSpamState(stateKey);
++    const cutoff = now - intervalMs;
++
++    state.timestamps = state.timestamps.filter((timestamp) => timestamp >= cutoff);
++    state.timestamps.push(now);
++
++    const fingerprint = messageFingerprint(text);
++    const repeated = state.fingerprints.get(fingerprint) ?? [];
++    const recentRepeated = repeated.filter((timestamp) => timestamp >= cutoff);
++    recentRepeated.push(now);
++    state.fingerprints.set(fingerprint, recentRepeated);
++
++    for (const [key, timestamps] of state.fingerprints) {
++        if (timestamps.every((timestamp) => timestamp < cutoff)) {
++            state.fingerprints.delete(key);
++        }
++    }
++
++    const exceededRate = state.timestamps.length >= Math.max(1, settings.maxMessages);
++    const repeatedTooOften =
++        fingerprint.length > 0 &&
++        recentRepeated.length >= Math.max(2, settings.repeatedMessages);
++
++    if (!exceededRate && !repeatedTooOften) return false;
++
++    await recordActivity(
++        userId,
++        jid,
++        "spam_detected",
++        message.pushName?.trim() || null,
++        "Spam detectado",
++    );
++
++    const shouldAct = now - state.lastActionAt >= intervalMs;
++    state.lastActionAt = now;
++
++    if (settings.spamAction === "delete") {
++        await removeMessage(sock, jid, message);
++        await recordActivity(
++            userId,
++            jid,
++            "message_removed",
++            message.pushName?.trim() || null,
++            "Mensagem removida por spam",
++        );
++        return true;
++    }
++
++    if (settings.spamAction === "restrict") {
++        if (shouldAct) {
++            try {
++                await restrictGroupTemporarily(
++                    sock,
++                    jid,
++                    settings.restrictionSeconds,
++                );
++                await recordActivity(
++                    userId,
++                    jid,
++                    "restriction_applied",
++                    message.pushName?.trim() || null,
++                    "Grupo restringido temporariamente por spam",
++                );
++            } catch (error) {
++                console.error("[ANTI-SPAM] Erro ao restringir grupo:", error);
++            }
++        }
++
++        await removeMessage(sock, jid, message);
++        return true;
++    }
++
++    if (shouldAct) {
++        const warning = await addWarning({
++            userId,
++            groupJid: jid,
++            participantJid,
++            participantName: message.pushName || "Participante",
++            reason: "Spam detectado.",
++        });
++
++        if (warning) {
++            await sock.sendMessage(jid, {
++                text:
++                    `⚠️ @${participantJid.split("@")[0]}: spam detectado.\n` +
++                    `${warning.message}\n\n` +
++                    `Advertências: ${warning.warningCount}/${warning.maxWarnings}`,
++                mentions: [participantJid],
++            });
++            await applyWarningAction(sock, userId, jid, participantJid, warning);
++        }
++    }
++
++    await removeMessage(sock, jid, message);
++    return true;
++}
++
+ export async function handleAntiLink(
+     sock: WASocket,
+     userId: string,
+@@ -129,12 +314,33 @@ export async function handleAntiLink(
+ 
+         if (admin) return false;
+ 
+-        // Restrição direta ainda não implementada.
+         if (settings.linkAction === "restrict") {
+-            console.warn("[ANTI-LINK] Restrict ainda não implementado.");
+-            return false;
++            try {
++                await restrictGroupTemporarily(
++                    sock,
++                    jid,
++                    settings.restrictionSeconds,
++                );
++                await recordActivity(
++                    userId,
++                    jid,
++                    "restriction_applied",
++                    message.pushName?.trim() || null,
++                    "Grupo restringido temporariamente por link",
++                );
++            } catch (error) {
++                console.error("[ANTI-LINK] Erro ao restringir grupo:", error);
++            }
+         }
+ 
++        await recordActivity(
++            userId,
++            jid,
++            "link_blocked",
++            message.pushName?.trim() || null,
++            "Link bloqueado",
++        );
++
+         // Registrar advertência quando a ação for warn.
+         if (settings.linkAction === "warn") {
+             try {
+@@ -166,6 +372,7 @@ export async function handleAntiLink(
+                     // Verificar e executar a punição automática.
+                     await applyWarningAction(
+                         sock,
++                        userId,
+                         jid,
+                         participantJid,
+                         warning,
+@@ -198,6 +405,14 @@ export async function handleAntiLink(
+             delete: message.key,
+         });
+ 
++        await recordActivity(
++            userId,
++            jid,
++            "message_removed",
++            message.pushName?.trim() || null,
++            "Mensagem removida por link bloqueado",
++        );
++
+         console.log("[ANTI-LINK] Mensagem removida!");
+ 
+         return true;
+diff --git a/src/handlers/messages.ts b/src/handlers/messages.ts
+index 827d19f..e555d37 100644
+--- a/src/handlers/messages.ts
++++ b/src/handlers/messages.ts
+@@ -12,7 +12,7 @@ import { getCommandPrefix } from "../database/settings.js";
+ import { registerGroupMessage } from "../database/ranking.js";
+ import { getGroupSettings } from "../database/group-settings.js";
+ 
+-import { handleAntiLink } from "./moderation.js";
++import { handleAntiLink, handleAntiSpam } from "./moderation.js";
+ 
+ async function recordMessageProcessed(
+     userId: string,
+@@ -139,6 +139,17 @@ export async function handleMessages(
+         return;
+     }
+ 
++    // ANTI-SPAM
++    const wasSpam = await handleAntiSpam(
++        sock,
++        userId,
++        jid,
++        message,
++        text,
++    );
++
++    if (wasSpam) return;
++
+     // ANTI-LINK
+     const wasModerated = await handleAntiLink(
+         sock,
+diff --git a/src/commands/admin/warn.ts b/src/commands/admin/warn.ts
+index eed4975..1e236ec 100644
+--- a/src/commands/admin/warn.ts
++++ b/src/commands/admin/warn.ts
+@@ -103,6 +103,7 @@ const warn: Command = {
+ 
+         await applyWarningAction(
+             sock,
++            userId,
+             jid,
+             participantJid,
+             result,
+diff --git a/src/handlers/welcome.ts b/src/handlers/welcome.ts
+index 861df76..636eba0 100644
+--- a/src/handlers/welcome.ts
++++ b/src/handlers/welcome.ts
+@@ -2,6 +2,7 @@
+ import type { WASocket } from "@whiskeysockets/baileys";
+ 
+ import { getWelcomeSettings } from "../database/welcome.js";
++import { logActivityEvent } from "../database/activity.js";
+ 
+ interface ParticipantUpdate {
+     id: string;
+@@ -19,6 +20,16 @@ export async function handleWelcome(
+     if (update.action !== "add") return;
+ 
+     try {
++        for (const participant of update.participants) {
++            await logActivityEvent({
++                userId,
++                groupJid: update.id,
++                eventType: "member_joined",
++                participantName: null,
++                description: "Participante entrou no grupo",
++            });
++        }
++
+         const settings = await getWelcomeSettings(userId, update.id);
+ 
+         if (
+@@ -59,6 +70,7 @@ export async function handleWelcome(
+             console.log(
+                 `[WELCOME] ${participantJid} | Grupo: ${settings.groupName} | Usuário: ${userId}`,
+             );
++
+         }
+     } catch (error) {
+         console.error("[WELCOME] Erro ao enviar boas-vindas:", error);
+diff --git a/src/handlers/goodbye.ts b/src/handlers/goodbye.ts
+index 00ae4b6..60b5db9 100644
+--- a/src/handlers/goodbye.ts
++++ b/src/handlers/goodbye.ts
+@@ -2,6 +2,7 @@
+ import type { WASocket } from "@whiskeysockets/baileys";
+ 
+ import { getGoodbyeSettings } from "../database/goodbye.js";
++import { logActivityEvent } from "../database/activity.js";
+ 
+ interface ParticipantUpdate {
+     id: string;
+@@ -19,6 +20,16 @@ export async function handleGoodbye(
+     if (update.action !== "remove") return;
+ 
+     try {
++        for (const participant of update.participants) {
++            await logActivityEvent({
++                userId,
++                groupJid: update.id,
++                eventType: "member_left",
++                participantName: null,
++                description: "Participante saiu do grupo",
++            });
++        }
++
+         const settings = await getGoodbyeSettings(userId, update.id);
+ 
+         if (
+@@ -54,6 +65,7 @@ export async function handleGoodbye(
+             console.log(
+                 `[GOODBYE] ${participantJid} | Grupo: ${settings.groupName} | Usuário: ${userId}`,
+             );
++
+         }
+     } catch (error) {
+         console.error("[GOODBYE] Erro ao enviar despedida:", error);
+
