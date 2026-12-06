@@ -138,9 +138,9 @@ const sticker: Command = {
             return;
         }
 
-        await sock.sendMessage(jid, {
-            text: "⏳ Criando sua figurinha...",
-        });
+        // await sock.sendMessage(jid, {
+        //     text: "⏳ Criando sua figurinha...",
+        // });
 
         try {
             const input = await downloadMedia(
