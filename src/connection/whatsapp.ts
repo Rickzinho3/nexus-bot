@@ -38,7 +38,18 @@ interface SessionRuntime {
     qrImage?: string;
     qrValue?: string;
     manualDisconnect: boolean;
+    /** Como o usuário quer autenticar: QR Code ou código de conexão. */
+    method: ConnectionMethod;
+    /** Número (só dígitos) que receberá o código de conexão. */
+    pairingPhone?: string;
+    pairingCode?: string;
+    pairingExpiresAt?: number;
 }
+
+export type ConnectionMethod = "qr" | "code";
+
+/** O código de conexão do WhatsApp vale por pouco tempo; usamos uma janela conservadora. */
+const PAIRING_CODE_TTL_MS = 2 * 60 * 1000;
 
 const sessions = new Map<string, SessionRuntime>();
 
@@ -53,6 +64,7 @@ function getRuntime(userId: string): SessionRuntime {
         runtime = {
             isConnecting: false,
             manualDisconnect: false,
+            method: "qr",
         };
 
         sessions.set(userId, runtime);
@@ -95,6 +107,63 @@ export function getWhatsAppQRValue(
     userId: string,
 ): string | null {
     return sessions.get(userId)?.qrValue ?? null;
+}
+
+// CÓDIGO DE CONEXÃO DA SESSÃO
+
+function clearPairing(runtime: SessionRuntime): void {
+    runtime.pairingCode = undefined;
+    runtime.pairingExpiresAt = undefined;
+}
+
+export function getWhatsAppConnectionMethod(
+    userId: string,
+): ConnectionMethod {
+    return sessions.get(userId)?.method ?? "qr";
+}
+
+export function getWhatsAppPairingCode(
+    userId: string,
+): { code: string; expiresAt: string } | null {
+    const runtime = sessions.get(userId);
+
+    if (!runtime?.pairingCode || !runtime.pairingExpiresAt) return null;
+
+    return {
+        code: runtime.pairingCode,
+        expiresAt: new Date(runtime.pairingExpiresAt).toISOString(),
+    };
+}
+
+/** "ABCD1234" -> "ABCD-EFGH" */
+function formatPairingCode(code: string): string {
+    const clean = code.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+    return clean.length === 8 ? `${clean.slice(0, 4)}-${clean.slice(4)}` : clean;
+}
+
+async function issuePairingCode(
+    userId: string,
+    runtime: SessionRuntime,
+    sock: WASocket,
+): Promise<void> {
+    const phone = runtime.pairingPhone;
+
+    if (!phone) {
+        throw new Error("Número de telefone ausente para o código de conexão.");
+    }
+
+    const code = await sock.requestPairingCode(phone);
+
+    runtime.pairingCode = formatPairingCode(code);
+    runtime.pairingExpiresAt = Date.now() + PAIRING_CODE_TTL_MS;
+    runtime.qrImage = undefined;
+    runtime.qrValue = undefined;
+
+    console.log(
+        `[${logTime()}] [CONNECTION] Código de conexão gerado para ${userId}.`,
+    );
+
+    await updateWhatsAppSessionStatus(userId, "waiting_qr");
 }
 
 /**
@@ -155,6 +224,7 @@ export async function stopWhatsApp(
     runtime.manualDisconnect = true;
     runtime.qrImage = undefined;
     runtime.qrValue = undefined;
+    clearPairing(runtime);
 
     if (runtime.reconnectTimeout) {
         clearTimeout(runtime.reconnectTimeout);
@@ -181,8 +251,15 @@ export async function stopWhatsApp(
 
 // CONECTAR WHATSAPP
 
+export interface ConnectOptions {
+    method?: ConnectionMethod;
+    /** Número no formato +E.164; obrigatório para o método "code". */
+    phoneNumber?: string;
+}
+
 export async function connectWhatsApp(
     userId: string,
+    options: ConnectOptions = {},
 ): Promise<void> {
     if (!userId?.trim()) {
         throw new Error("[CONNECTION] userId inválido.");
@@ -190,11 +267,34 @@ export async function connectWhatsApp(
 
     const runtime = getRuntime(userId);
 
+    if (options.method) {
+        if (options.method !== runtime.method) clearPairing(runtime);
+        runtime.method = options.method;
+    }
+
+    if (options.phoneNumber) {
+        runtime.pairingPhone = options.phoneNumber.replace(/\D/g, "");
+    }
+
+    if (runtime.method === "code" && !runtime.pairingPhone) {
+        throw new Error("[CONNECTION] Informe o número para usar o código de conexão.");
+    }
+
     if (runtime.isConnecting) {
         return;
     }
 
     if (runtime.sock?.ws.isOpen) {
+        // Sessão ainda não autenticada: o usuário pediu um novo código.
+        if (
+            runtime.method === "code" &&
+            options.method === "code" &&
+            !runtime.sock.authState.creds.registered
+        ) {
+            await issuePairingCode(userId, runtime, runtime.sock);
+            return;
+        }
+
         console.log(
             `[${logTime()}] [CONNECTION] Usuário ${userId} já está conectado.`,
         );
@@ -240,6 +340,9 @@ export async function connectWhatsApp(
         });
 
         runtime.sock = sock;
+
+        // Cada socket pede o código uma única vez; "novo código" reaproveita o socket.
+        let pairingRequested = false;
 
         sock.ev.on("creds.update", saveCreds);
 
@@ -314,7 +417,25 @@ export async function connectWhatsApp(
 
             // QR CODE
 
-            if (qr) {
+            if (qr && runtime.method === "code" && !sock.authState.creds.registered) {
+                // Modo código: o evento de QR indica que o socket está pronto para o pareamento.
+                if (!pairingRequested) {
+                    pairingRequested = true;
+
+                    try {
+                        await issuePairingCode(userId, runtime, sock);
+                    } catch (error) {
+                        pairingRequested = false;
+                        console.error(
+                            `[${logTime()}] [CONNECTION] Erro ao gerar código de conexão:`,
+                            error,
+                        );
+                        await updateWhatsAppSessionStatus(userId, "error").catch(
+                            console.error,
+                        );
+                    }
+                }
+            } else if (qr) {
                 try {
                     runtime.qrValue = qr;
                     runtime.qrImage = await QRCode.toDataURL(qr);
@@ -345,7 +466,7 @@ export async function connectWhatsApp(
 
                 // Se já existe um QR disponível, mantém o status waiting_qr.
                 // Assim, o frontend continua buscando novos QR codes.
-                if (!runtime.qrImage) {
+                if (!runtime.qrImage && !runtime.pairingCode) {
                     await updateWhatsAppSessionStatus(
                         userId,
                         "connecting",
@@ -358,6 +479,7 @@ export async function connectWhatsApp(
             if (connection === "open") {
                 runtime.qrImage = undefined;
                 runtime.qrValue = undefined;
+                clearPairing(runtime);
                 runtime.manualDisconnect = false;
 
                 console.log(
@@ -461,6 +583,7 @@ export async function connectWhatsApp(
                     runtime.manualDisconnect = false;
                     runtime.qrImage = undefined;
                     runtime.qrValue = undefined;
+                    clearPairing(runtime);
 
                     await updateWhatsAppSessionStatus(
                         userId,
@@ -485,6 +608,9 @@ export async function connectWhatsApp(
                 console.log("[CONNECTION] Erro:", lastDisconnect?.error);
 
                 if (shouldReconnect) {
+                    // O socket novo gera outro código, se ainda for preciso.
+                    clearPairing(runtime);
+
                     await updateWhatsAppSessionStatus(
                         userId,
                         "disconnected",
@@ -511,6 +637,7 @@ export async function connectWhatsApp(
                 } else {
                     runtime.qrImage = undefined;
                     runtime.qrValue = undefined;
+                    clearPairing(runtime);
 
                     console.log(
                         `[CONNECTION] Sessão rejeitada pelo WhatsApp (${statusCode}).`,

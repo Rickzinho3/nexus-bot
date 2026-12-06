@@ -5,7 +5,10 @@ import {
     getWhatsAppQR,
     getWhatsAppSocket,
     getWhatsAppQRValue,
+    getWhatsAppPairingCode,
+    getWhatsAppConnectionMethod,
     stopWhatsApp,
+    type ConnectOptions,
     toInternationalPhone,
 } from "./whatsapp.js";
 
@@ -17,6 +20,7 @@ import {
 
 export async function startSession(
     userId: string,
+    options: ConnectOptions = {},
 ): Promise<void> {
     if (!userId?.trim()) {
         throw new Error("[SESSION MANAGER] userId inválido.");
@@ -32,7 +36,7 @@ export async function startSession(
         }
     }
 
-    await connectWhatsApp(userId);
+    await connectWhatsApp(userId, options);
 }
 
 export async function getSessionStatus(
@@ -51,9 +55,19 @@ export async function getSessionStatus(
         await updateWhatsAppPhoneNumber(userId, livePhone);
     }
 
+    const method = getWhatsAppConnectionMethod(userId);
+    const pairing = getWhatsAppPairingCode(userId);
+    const stored = session?.status ?? "disconnected";
+
+    // No banco o estado de espera é sempre "waiting_qr"; para a API, o modo
+    // código aparece como "waiting_code" e informa até quando o código vale.
+    const waitingForCode = stored === "waiting_qr" && method === "code";
+
     return {
-        status: session?.status ?? "disconnected",
+        status: waitingForCode ? "waiting_code" : stored,
+        method,
         phoneNumber,
+        ...(waitingForCode && pairing ? { pairingExpiresAt: pairing.expiresAt } : {}),
     };
 }
 
@@ -75,6 +89,16 @@ export function getSessionQRValue(
     }
 
     return getWhatsAppQRValue(userId);
+}
+
+export function getSessionPairingCode(
+    userId: string,
+): { code: string; expiresAt: string } | null {
+    if (!userId?.trim()) {
+        throw new Error("[SESSION MANAGER] userId inválido.");
+    }
+
+    return getWhatsAppPairingCode(userId);
 }
 
 export async function stopSession(

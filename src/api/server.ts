@@ -14,6 +14,7 @@ import {
     getSessionStatus,
     getSessionQR,
     getSessionQRValue,
+    getSessionPairingCode,
     stopSession,
 } from "../connection/session-manager.js";
 
@@ -158,7 +159,15 @@ const server = createServer(async (request, response) => {
                 phoneNumber,
             );
 
-            await startSession(userId);
+            const connectionMethod = body.method ?? "qr";
+
+            if (connectionMethod !== "qr" && connectionMethod !== "code") {
+                return sendJSON(response, 400, {
+                    error: 'Método inválido. Use "qr" ou "code".',
+                });
+            }
+
+            await startSession(userId, { method: connectionMethod, phoneNumber });
 
             return sendJSON(response, 202, {
                 status: "requesting",
@@ -196,6 +205,22 @@ const server = createServer(async (request, response) => {
             return sendJSON(response, 200, {
                 qrImage,
                 qrValue,
+            });
+        }
+
+        // Obter código de conexão (alternativa ao QR Code).
+        if (method === "GET" && path === "/sessions/pairing-code") {
+            const pairing = getSessionPairingCode(userId);
+
+            if (!pairing) {
+                return sendJSON(response, 404, {
+                    error: "Código de conexão ainda não está disponível.",
+                });
+            }
+
+            return sendJSON(response, 200, {
+                pairingCode: pairing.code,
+                expiresAt: pairing.expiresAt,
             });
         }
 
