@@ -15,6 +15,7 @@ import {
     getSessionQR,
     getSessionQRValue,
     getSessionPairingCode,
+    getSessionProfilePicture,
     stopSession,
 } from "../connection/session-manager.js";
 
@@ -222,6 +223,19 @@ const server = createServer(async (request, response) => {
                 pairingCode: pairing.code,
                 expiresAt: pairing.expiresAt,
             });
+        }
+
+        // Foto de perfil da conta conectada.
+        if (method === "GET" && path === "/sessions/profile-picture") {
+            const picture = await getSessionProfilePicture(userId);
+
+            if (!picture) {
+                return sendJSON(response, 404, {
+                    error: "Foto de perfil indisponível.",
+                });
+            }
+
+            return sendJSON(response, 200, picture);
         }
 
         // Desconectar WhatsApp.

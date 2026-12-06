@@ -1,0 +1,214 @@
+diff --git a/src/api/server.ts b/src/api/server.ts
+index 6804cda..0b00dc9 100644
+--- a/src/api/server.ts
++++ b/src/api/server.ts
+@@ -15,6 +15,7 @@ import {
+     getSessionQR,
+     getSessionQRValue,
+     getSessionPairingCode,
++    getSessionProfilePicture,
+     stopSession,
+ } from "../connection/session-manager.js";
+ 
+@@ -224,6 +225,19 @@ const server = createServer(async (request, response) => {
+             });
+         }
+ 
++        // Foto de perfil da conta conectada.
++        if (method === "GET" && path === "/sessions/profile-picture") {
++            const picture = await getSessionProfilePicture(userId);
++
++            if (!picture) {
++                return sendJSON(response, 404, {
++                    error: "Foto de perfil indisponível.",
++                });
++            }
++
++            return sendJSON(response, 200, picture);
++        }
++
+         // Desconectar WhatsApp.
+         if (method === "POST" && path === "/sessions/disconnect") {
+             await stopSession(userId);
+diff --git a/src/connection/session-manager.ts b/src/connection/session-manager.ts
+index 5c37603..27e25e5 100644
+--- a/src/connection/session-manager.ts
++++ b/src/connection/session-manager.ts
+@@ -6,6 +6,8 @@ import {
+     getWhatsAppSocket,
+     getWhatsAppQRValue,
+     getWhatsAppPairingCode,
++    getWhatsAppProfileName,
++    getWhatsAppProfilePicture,
+     getWhatsAppConnectionMethod,
+     stopWhatsApp,
+     type ConnectOptions,
+@@ -67,6 +69,7 @@ export async function getSessionStatus(
+         status: waitingForCode ? "waiting_code" : stored,
+         method,
+         phoneNumber,
++        profileName: getWhatsAppProfileName(userId),
+         ...(waitingForCode && pairing ? { pairingExpiresAt: pairing.expiresAt } : {}),
+     };
+ }
+@@ -101,6 +104,16 @@ export function getSessionPairingCode(
+     return getWhatsAppPairingCode(userId);
+ }
+ 
++export async function getSessionProfilePicture(
++    userId: string,
++) {
++    if (!userId?.trim()) {
++        throw new Error("[SESSION MANAGER] userId inválido.");
++    }
++
++    return getWhatsAppProfilePicture(userId);
++}
++
+ export async function stopSession(
+     userId: string,
+ ): Promise<void> {
+diff --git a/src/connection/whatsapp.ts b/src/connection/whatsapp.ts
+index 2306454..7962db0 100644
+--- a/src/connection/whatsapp.ts
++++ b/src/connection/whatsapp.ts
+@@ -2,6 +2,7 @@
+ import makeWASocket, {
+     DisconnectReason,
+     fetchLatestBaileysVersion,
++    jidNormalizedUser,
+     type WASocket,
+ } from "@whiskeysockets/baileys";
+ 
+@@ -44,8 +45,21 @@ interface SessionRuntime {
+     pairingPhone?: string;
+     pairingCode?: string;
+     pairingExpiresAt?: number;
++    /** Foto de perfil em cache (null = a conta não tem foto ou ela não é visível). */
++    profilePicture?: { picture: ProfilePicture | null; fetchedAt: number };
++    profilePictureLoading?: Promise<ProfilePicture | null>;
+ }
+ 
++export interface ProfilePicture {
++    contentType: string;
++    /** Imagem em base64. */
++    data: string;
++}
++
++const PROFILE_PICTURE_TTL_MS = 60 * 60 * 1000;
++const PROFILE_PICTURE_MISS_TTL_MS = 5 * 60 * 1000;
++const PROFILE_PICTURE_MAX_BYTES = 200 * 1024;
++
+ export type ConnectionMethod = "qr" | "code";
+ 
+ /** O código de conexão do WhatsApp vale por pouco tempo; usamos uma janela conservadora. */
+@@ -109,6 +123,100 @@ export function getWhatsAppQRValue(
+     return sessions.get(userId)?.qrValue ?? null;
+ }
+ 
++// PERFIL DA CONTA CONECTADA
++
++/** Nome de perfil (pushName) da conta conectada, se o WhatsApp já informou. */
++export function getWhatsAppProfileName(
++    userId: string,
++): string | null {
++    const name = sessions.get(userId)?.sock?.user?.name?.trim();
++
++    return name ? name.slice(0, 100) : null;
++}
++
++async function downloadProfilePicture(
++    url: string,
++): Promise<ProfilePicture | null> {
++    if (!url.startsWith("https://")) return null;
++
++    const response = await fetch(url, {
++        signal: AbortSignal.timeout(8000),
++        redirect: "error",
++    });
++
++    const contentType = response.headers.get("content-type") ?? "";
++
++    if (!response.ok || !/^image\/(jpeg|png|webp)/.test(contentType)) {
++        return null;
++    }
++
++    const buffer = Buffer.from(await response.arrayBuffer());
++
++    if (buffer.byteLength === 0 || buffer.byteLength > PROFILE_PICTURE_MAX_BYTES) {
++        return null;
++    }
++
++    return {
++        contentType: contentType.split(";")[0]!.trim(),
++        data: buffer.toString("base64"),
++    };
++}
++
++async function loadProfilePicture(
++    sock: WASocket,
++): Promise<ProfilePicture | null> {
++    const jid = sock.user?.id ? jidNormalizedUser(sock.user.id) : undefined;
++
++    if (!jid) return null;
++
++    // Tenta a imagem completa; se for pesada demais, cai para a miniatura.
++    for (const type of ["image", "preview"] as const) {
++        try {
++            const url = await sock.profilePictureUrl(jid, type);
++            const picture = url ? await downloadProfilePicture(url) : null;
++
++            if (picture) return picture;
++        } catch {
++            // Sem foto, ou privacidade restrita: tratado como "sem foto".
++            return null;
++        }
++    }
++
++    return null;
++}
++
++/**
++ * Foto de perfil da conta conectada, com cache. A URL do WhatsApp expira,
++ * então o bot baixa a imagem e a entrega pronta ao painel.
++ */
++export async function getWhatsAppProfilePicture(
++    userId: string,
++): Promise<ProfilePicture | null> {
++    const runtime = sessions.get(userId);
++    const sock = runtime?.sock;
++
++    if (!runtime || !sock?.ws.isOpen || !sock.user) return null;
++
++    const cached = runtime.profilePicture;
++
++    if (cached) {
++        const ttl = cached.picture ? PROFILE_PICTURE_TTL_MS : PROFILE_PICTURE_MISS_TTL_MS;
++
++        if (Date.now() - cached.fetchedAt < ttl) return cached.picture;
++    }
++
++    runtime.profilePictureLoading ??= loadProfilePicture(sock)
++        .then((picture) => {
++            runtime.profilePicture = { picture, fetchedAt: Date.now() };
++            return picture;
++        })
++        .finally(() => {
++            runtime.profilePictureLoading = undefined;
++        });
++
++    return runtime.profilePictureLoading;
++}
++
+ // CÓDIGO DE CONEXÃO DA SESSÃO
+ 
+ function clearPairing(runtime: SessionRuntime): void {
+@@ -480,6 +588,8 @@ export async function connectWhatsApp(
+                 runtime.qrImage = undefined;
+                 runtime.qrValue = undefined;
+                 clearPairing(runtime);
++                // Nova conexão: a foto pode ter mudado.
++                runtime.profilePicture = undefined;
+                 runtime.manualDisconnect = false;
+ 
+                 console.log(

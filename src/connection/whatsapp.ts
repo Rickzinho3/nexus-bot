@@ -2,6 +2,7 @@
 import makeWASocket, {
     DisconnectReason,
     fetchLatestBaileysVersion,
+    jidNormalizedUser,
     type WASocket,
 } from "@whiskeysockets/baileys";
 
@@ -44,7 +45,20 @@ interface SessionRuntime {
     pairingPhone?: string;
     pairingCode?: string;
     pairingExpiresAt?: number;
+    /** Foto de perfil em cache (null = a conta não tem foto ou ela não é visível). */
+    profilePicture?: { picture: ProfilePicture | null; fetchedAt: number };
+    profilePictureLoading?: Promise<ProfilePicture | null>;
 }
+
+export interface ProfilePicture {
+    contentType: string;
+    /** Imagem em base64. */
+    data: string;
+}
+
+const PROFILE_PICTURE_TTL_MS = 60 * 60 * 1000;
+const PROFILE_PICTURE_MISS_TTL_MS = 5 * 60 * 1000;
+const PROFILE_PICTURE_MAX_BYTES = 200 * 1024;
 
 export type ConnectionMethod = "qr" | "code";
 
@@ -107,6 +121,100 @@ export function getWhatsAppQRValue(
     userId: string,
 ): string | null {
     return sessions.get(userId)?.qrValue ?? null;
+}
+
+// PERFIL DA CONTA CONECTADA
+
+/** Nome de perfil (pushName) da conta conectada, se o WhatsApp já informou. */
+export function getWhatsAppProfileName(
+    userId: string,
+): string | null {
+    const name = sessions.get(userId)?.sock?.user?.name?.trim();
+
+    return name ? name.slice(0, 100) : null;
+}
+
+async function downloadProfilePicture(
+    url: string,
+): Promise<ProfilePicture | null> {
+    if (!url.startsWith("https://")) return null;
+
+    const response = await fetch(url, {
+        signal: AbortSignal.timeout(8000),
+        redirect: "error",
+    });
+
+    const contentType = response.headers.get("content-type") ?? "";
+
+    if (!response.ok || !/^image\/(jpeg|png|webp)/.test(contentType)) {
+        return null;
+    }
+
+    const buffer = Buffer.from(await response.arrayBuffer());
+
+    if (buffer.byteLength === 0 || buffer.byteLength > PROFILE_PICTURE_MAX_BYTES) {
+        return null;
+    }
+
+    return {
+        contentType: contentType.split(";")[0]!.trim(),
+        data: buffer.toString("base64"),
+    };
+}
+
+async function loadProfilePicture(
+    sock: WASocket,
+): Promise<ProfilePicture | null> {
+    const jid = sock.user?.id ? jidNormalizedUser(sock.user.id) : undefined;
+
+    if (!jid) return null;
+
+    // Tenta a imagem completa; se for pesada demais, cai para a miniatura.
+    for (const type of ["image", "preview"] as const) {
+        try {
+            const url = await sock.profilePictureUrl(jid, type);
+            const picture = url ? await downloadProfilePicture(url) : null;
+
+            if (picture) return picture;
+        } catch {
+            // Sem foto, ou privacidade restrita: tratado como "sem foto".
+            return null;
+        }
+    }
+
+    return null;
+}
+
+/**
+ * Foto de perfil da conta conectada, com cache. A URL do WhatsApp expira,
+ * então o bot baixa a imagem e a entrega pronta ao painel.
+ */
+export async function getWhatsAppProfilePicture(
+    userId: string,
+): Promise<ProfilePicture | null> {
+    const runtime = sessions.get(userId);
+    const sock = runtime?.sock;
+
+    if (!runtime || !sock?.ws.isOpen || !sock.user) return null;
+
+    const cached = runtime.profilePicture;
+
+    if (cached) {
+        const ttl = cached.picture ? PROFILE_PICTURE_TTL_MS : PROFILE_PICTURE_MISS_TTL_MS;
+
+        if (Date.now() - cached.fetchedAt < ttl) return cached.picture;
+    }
+
+    runtime.profilePictureLoading ??= loadProfilePicture(sock)
+        .then((picture) => {
+            runtime.profilePicture = { picture, fetchedAt: Date.now() };
+            return picture;
+        })
+        .finally(() => {
+            runtime.profilePictureLoading = undefined;
+        });
+
+    return runtime.profilePictureLoading;
 }
 
 // CÓDIGO DE CONEXÃO DA SESSÃO
@@ -480,6 +588,8 @@ export async function connectWhatsApp(
                 runtime.qrImage = undefined;
                 runtime.qrValue = undefined;
                 clearPairing(runtime);
+                // Nova conexão: a foto pode ter mudado.
+                runtime.profilePicture = undefined;
                 runtime.manualDisconnect = false;
 
                 console.log(

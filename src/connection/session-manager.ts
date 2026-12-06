@@ -6,6 +6,8 @@ import {
     getWhatsAppSocket,
     getWhatsAppQRValue,
     getWhatsAppPairingCode,
+    getWhatsAppProfileName,
+    getWhatsAppProfilePicture,
     getWhatsAppConnectionMethod,
     stopWhatsApp,
     type ConnectOptions,
@@ -67,6 +69,7 @@ export async function getSessionStatus(
         status: waitingForCode ? "waiting_code" : stored,
         method,
         phoneNumber,
+        profileName: getWhatsAppProfileName(userId),
         ...(waitingForCode && pairing ? { pairingExpiresAt: pairing.expiresAt } : {}),
     };
 }
@@ -99,6 +102,16 @@ export function getSessionPairingCode(
     }
 
     return getWhatsAppPairingCode(userId);
+}
+
+export async function getSessionProfilePicture(
+    userId: string,
+) {
+    if (!userId?.trim()) {
+        throw new Error("[SESSION MANAGER] userId inválido.");
+    }
+
+    return getWhatsAppProfilePicture(userId);
 }
 
 export async function stopSession(
