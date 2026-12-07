@@ -1,0 +1,471 @@
+diff --git a/src/connection/session-manager.ts b/src/connection/session-manager.ts
+index 27e25e5..4b86d40 100644
+--- a/src/connection/session-manager.ts
++++ b/src/connection/session-manager.ts
+@@ -143,23 +143,41 @@ export async function restoreExistingSessions(): Promise<void> {
+     );
+ 
+     for (const userId of userIds) {
+-        try {
+-            console.log(
+-                `[SESSION MANAGER] Restaurando sessão do usuário ${userId}...`
+-            );
+-
+-            await startSession(userId);
++        let restored = false;
++
++        for (let attempt = 1; attempt <= 3; attempt += 1) {
++            try {
++                console.log(
++                    `[SESSION MANAGER] Restaurando sessão do usuário ${userId} (tentativa ${attempt}/3)...`,
++                );
++
++                await startSession(userId);
++                restored = true;
++                break;
++            } catch (error) {
++                console.error(
++                    `[SESSION MANAGER] Falha ao restaurar sessão de ${userId} (tentativa ${attempt}/3):`,
++                    error,
++                );
++
++                if (attempt < 3) {
++                    await new Promise((resolve) =>
++                        setTimeout(resolve, attempt * 2_000),
++                    );
++                }
++            }
++        }
+ 
++        if (restored) {
+             console.log(
+-                `[SESSION MANAGER] Recuperação iniciada para ${userId}.`
++                `[SESSION MANAGER] Recuperação iniciada para ${userId}.`,
+             );
+-        } catch (error) {
++        } else {
+             console.error(
+-                `[SESSION MANAGER] Falha ao restaurar sessão de ${userId}:`,
+-                error
++                `[SESSION MANAGER] Recuperação abandonada após 3 tentativas para ${userId}.`,
+             );
+         }
+     }
+ 
+     console.log("[SESSION MANAGER] Processo de recuperação concluído.");
+-}
+\ No newline at end of file
++}
+diff --git a/src/connection/whatsapp.ts b/src/connection/whatsapp.ts
+index cbd9d1d..56996e2 100644
+--- a/src/connection/whatsapp.ts
++++ b/src/connection/whatsapp.ts
+@@ -35,6 +35,7 @@ interface SessionRuntime {
+     heartbeat?: NodeJS.Timeout;
+     reconnectTimeout?: NodeJS.Timeout;
+     offlineBatchInterval?: NodeJS.Timeout;
++    groupSyncInterval?: NodeJS.Timeout;
+     isConnecting: boolean;
+     qrImage?: string;
+     qrValue?: string;
+@@ -101,6 +102,48 @@ function stopHeartbeat(runtime: SessionRuntime): void {
+     }
+ }
+ 
++function stopGroupSyncLoop(runtime: SessionRuntime): void {
++    if (runtime.groupSyncInterval) {
++        clearInterval(runtime.groupSyncInterval);
++        runtime.groupSyncInterval = undefined;
++    }
++}
++
++async function syncGroupsWithRetry(
++    userId: string,
++    sock: WASocket,
++): Promise<void> {
++    let lastError: unknown;
++
++    for (let attempt = 1; attempt <= 3; attempt += 1) {
++        try {
++            const groups = await sock.groupFetchAllParticipating();
++            const whatsappGroups = Object.values(groups);
++
++            await syncWhatsAppGroups(userId, whatsappGroups);
++
++            console.log(
++                `[GROUP SYNC] ${whatsappGroups.length} grupos sincronizados para ${userId}.`,
++            );
++            return;
++        } catch (error) {
++            lastError = error;
++            console.error(
++                `[GROUP SYNC] Falha na tentativa ${attempt}/3 para ${userId}:`,
++                error,
++            );
++
++            if (attempt < 3) {
++                await new Promise((resolve) =>
++                    setTimeout(resolve, attempt * 2_000),
++                );
++            }
++        }
++    }
++
++    throw lastError;
++}
++
+ // SOCKET DA SESSÃO
+ 
+ export function getWhatsAppSocket(
+@@ -341,6 +384,7 @@ export async function stopWhatsApp(
+ 
+     stopHeartbeat(runtime);
+     stopOfflineBatchLoop(runtime);
++    stopGroupSyncLoop(runtime);
+ 
+     const sock = runtime.sock;
+     runtime.sock = undefined;
+@@ -638,24 +682,20 @@ export async function connectWhatsApp(
+                     );
+                 }
+ 
+-                // SINCRONIZAÇÃO DE GRUPOS
+-
+                 try {
+-                    const groups = await sock.groupFetchAllParticipating();
+-                    const whatsappGroups = Object.values(groups);
++                    await syncGroupsWithRetry(userId, sock);
+ 
+-                    console.log(
+-                        `[GROUP SYNC] ${whatsappGroups.length} grupos encontrados para ${userId}.`,
+-                    );
+-
+-                    await syncWhatsAppGroups(
+-                        userId,
+-                        whatsappGroups,
+-                    );
+-
+-                    console.log(
+-                        `[GROUP SYNC] Sincronização concluída para ${userId}.`,
+-                    );
++                    stopGroupSyncLoop(runtime);
++                    runtime.groupSyncInterval = setInterval(() => {
++                        void syncGroupsWithRetry(userId, sock).catch(
++                            (error) => {
++                                console.error(
++                                    `[${logTime()}] [GROUP SYNC] Falha na sincronização periódica de ${userId}:`,
++                                    error,
++                                );
++                            },
++                        );
++                    }, 5 * 60_000);
+                 } catch (error) {
+                     console.error(
+                         `[${logTime()}] [GROUP SYNC] Erro:`,
+@@ -673,6 +713,7 @@ export async function connectWhatsApp(
+ 
+                 stopOfflineBatchLoop(runtime);
+                 stopHeartbeat(runtime);
++                stopGroupSyncLoop(runtime);
+ 
+                 if (runtime.sock === sock) {
+                     runtime.sock = undefined;
+diff --git a/src/database/groups.ts b/src/database/groups.ts
+index c8687f2..f61e54f 100644
+--- a/src/database/groups.ts
++++ b/src/database/groups.ts
+@@ -59,9 +59,20 @@ export async function syncWhatsAppGroups(
+     whatsappGroups: WhatsAppGroup[],
+ ): Promise<void> {
+     validateUserId(userId);
++    const groups = Array.from(
++        new Map(
++            whatsappGroups
++                .filter((group) => typeof group.id === "string" && group.id.endsWith("@g.us"))
++                .map((group) => [group.id, group]),
++        ).values(),
++    );
++    const client = await pool.connect();
++
++    try {
++        await client.query("BEGIN");
+ 
+-    for (const group of whatsappGroups) {
+-        await pool.query(
++        for (const group of groups) {
++            await client.query(
+             `INSERT INTO groups (
+                 user_id,
+                 group_jid,
+@@ -74,19 +85,48 @@ export async function syncWhatsAppGroups(
+                 name = EXCLUDED.name,
+                 member_count = EXCLUDED.member_count,
+                 updated_at = NOW()`,
+-            [
++                [
+                 userId,
+                 group.id,
+                 group.subject || "Grupo sem nome",
+                 group.participants?.length ?? 0,
+-            ],
+-        );
++                ],
++            );
++        }
++
++        const groupJids = groups.map((group) => group.id);
++
++        if (groupJids.length > 0) {
++            await client.query(
++                `UPDATE groups
++                 SET is_active = FALSE, updated_at = NOW()
++                 WHERE user_id = $1
++                   AND is_active = TRUE
++                   AND NOT (group_jid = ANY($2::text[]))`,
++                [userId, groupJids],
++            );
++        } else {
++            await client.query(
++                `UPDATE groups
++                 SET is_active = FALSE, updated_at = NOW()
++                 WHERE user_id = $1
++                   AND is_active = TRUE`,
++                [userId],
++            );
++        }
++
++        await client.query("COMMIT");
++    } catch (error) {
++        await client.query("ROLLBACK");
++        throw error;
++    } finally {
++        client.release();
+     }
+ 
+     activeGroupsCache.delete(userId);
+ 
+     console.log(
+-        `[GROUP SYNC] ${whatsappGroups.length} grupos sincronizados para o usuário ${userId}.`,
++        `[GROUP SYNC] ${groups.length} grupos sincronizados para o usuário ${userId}.`,
+     );
+ }
+ 
+diff --git a/src/database/whatsapp-sessions.ts b/src/database/whatsapp-sessions.ts
+index 5c3c09f..5f17406 100644
+--- a/src/database/whatsapp-sessions.ts
++++ b/src/database/whatsapp-sessions.ts
+@@ -267,10 +267,10 @@ export async function getWhatsAppSessionsToRestore(): Promise<string[]> {
+         FROM whatsapp_sessions session
+         INNER JOIN whatsapp_auth_state auth
+             ON auth.session_id = session.id
+-        WHERE session.status = 'connected'
++        WHERE session.status IN ('connected', 'connecting', 'waiting_qr', 'error')
+         ORDER BY session.updated_at ASC
+         `
+     );
+ 
+     return result.rows.map((row) => row.user_id);
+-}
+\ No newline at end of file
++}
+diff --git a/migrations/001_initial_schema.sql b/migrations/001_initial_schema.sql
+new file mode 100644
+--- /dev/null
++++ b/migrations/001_initial_schema.sql
+@@ -0,0 +1,155 @@
++BEGIN;
++
++CREATE EXTENSION IF NOT EXISTS pgcrypto;
++
++-- The authenticated user table is owned by nexus-bot-central.
++CREATE TABLE IF NOT EXISTS global_settings (
++    user_id TEXT PRIMARY KEY REFERENCES public."user" (id) ON DELETE CASCADE,
++    bot_name TEXT NOT NULL DEFAULT 'Nexus Bot',
++    bot_personality TEXT NOT NULL DEFAULT 'Sem preferências adicionais.',
++    command_prefix TEXT NOT NULL DEFAULT '.',
++    timezone TEXT NOT NULL DEFAULT 'America/Sao_Paulo',
++    notify_events BOOLEAN NOT NULL DEFAULT TRUE,
++    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
++);
++
++CREATE TABLE IF NOT EXISTS groups (
++    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
++    user_id TEXT NOT NULL REFERENCES public."user" (id) ON DELETE CASCADE,
++    group_jid TEXT NOT NULL,
++    name TEXT NOT NULL DEFAULT 'Grupo sem nome',
++    member_count INTEGER,
++    is_active BOOLEAN NOT NULL DEFAULT TRUE,
++    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
++    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
++    CONSTRAINT groups_user_group_unique UNIQUE (user_id, group_jid)
++);
++
++CREATE TABLE IF NOT EXISTS group_settings (
++    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
++    user_id TEXT NOT NULL REFERENCES public."user" (id) ON DELETE CASCADE,
++    group_id UUID NOT NULL UNIQUE REFERENCES groups (id) ON DELETE CASCADE,
++    managed BOOLEAN NOT NULL DEFAULT TRUE,
++    enabled_features JSONB NOT NULL DEFAULT '{}'::jsonb,
++    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
++);
++
++CREATE TABLE IF NOT EXISTS moderation_settings (
++    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
++    user_id TEXT NOT NULL REFERENCES public."user" (id) ON DELETE CASCADE,
++    group_id UUID NOT NULL UNIQUE REFERENCES groups (id) ON DELETE CASCADE,
++    anti_link_enabled BOOLEAN NOT NULL DEFAULT FALSE,
++    allow_all_links BOOLEAN NOT NULL DEFAULT FALSE,
++    allowed_domains JSONB NOT NULL DEFAULT '[]'::jsonb,
++    link_message TEXT NOT NULL DEFAULT 'Links não são permitidos neste grupo.',
++    link_action TEXT NOT NULL DEFAULT 'delete',
++    anti_spam_enabled BOOLEAN NOT NULL DEFAULT FALSE,
++    max_messages INTEGER NOT NULL DEFAULT 6,
++    interval_seconds INTEGER NOT NULL DEFAULT 5,
++    repeated_messages INTEGER NOT NULL DEFAULT 3,
++    restriction_seconds INTEGER NOT NULL DEFAULT 60,
++    spam_action TEXT NOT NULL DEFAULT 'warn',
++    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
++);
++
++CREATE TABLE IF NOT EXISTS welcome_settings (
++    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
++    user_id TEXT NOT NULL REFERENCES public."user" (id) ON DELETE CASCADE,
++    group_id UUID NOT NULL UNIQUE REFERENCES groups (id) ON DELETE CASCADE,
++    enabled BOOLEAN NOT NULL DEFAULT FALSE,
++    message TEXT NOT NULL DEFAULT 'Olá, {nome}! Seja bem-vindo ao grupo {grupo}.',
++    image_url TEXT,
++    delivery TEXT NOT NULL DEFAULT 'group',
++    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
++);
++
++CREATE TABLE IF NOT EXISTS goodbye_settings (
++    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
++    user_id TEXT NOT NULL REFERENCES public."user" (id) ON DELETE CASCADE,
++    group_id UUID NOT NULL UNIQUE REFERENCES groups (id) ON DELETE CASCADE,
++    enabled BOOLEAN NOT NULL DEFAULT FALSE,
++    message TEXT NOT NULL DEFAULT 'Até mais, {nome}! Você fará falta no grupo {grupo}.',
++    image_url TEXT,
++    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
++);
++
++CREATE TABLE IF NOT EXISTS warning_settings (
++    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
++    user_id TEXT NOT NULL REFERENCES public."user" (id) ON DELETE CASCADE,
++    group_id UUID NOT NULL UNIQUE REFERENCES groups (id) ON DELETE CASCADE,
++    max_warnings INTEGER NOT NULL DEFAULT 3,
++    action_on_limit TEXT NOT NULL DEFAULT 'remove',
++    expire_days INTEGER NOT NULL DEFAULT 30,
++    message TEXT NOT NULL DEFAULT 'Você recebeu uma advertência neste grupo.',
++    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
++);
++
++CREATE TABLE IF NOT EXISTS warning_records (
++    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
++    user_id TEXT NOT NULL REFERENCES public."user" (id) ON DELETE CASCADE,
++    group_id UUID NOT NULL REFERENCES groups (id) ON DELETE CASCADE,
++    participant_jid TEXT NOT NULL,
++    participant_name TEXT NOT NULL DEFAULT 'Participante',
++    reason TEXT NOT NULL DEFAULT '',
++    applied_by TEXT NOT NULL DEFAULT 'Administrador',
++    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
++);
++
++CREATE TABLE IF NOT EXISTS activity_logs (
++    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
++    user_id TEXT NOT NULL REFERENCES public."user" (id) ON DELETE CASCADE,
++    group_id UUID REFERENCES groups (id) ON DELETE SET NULL,
++    event_type TEXT NOT NULL,
++    participant_name TEXT,
++    description TEXT NOT NULL,
++    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
++);
++
++CREATE TABLE IF NOT EXISTS group_message_stats (
++    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
++    user_id TEXT NOT NULL REFERENCES public."user" (id) ON DELETE CASCADE,
++    group_jid TEXT NOT NULL,
++    participant_jid TEXT NOT NULL,
++    participant_name TEXT,
++    message_count INTEGER NOT NULL DEFAULT 0,
++    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
++    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
++    CONSTRAINT group_message_stats_unique UNIQUE (user_id, group_jid, participant_jid)
++);
++
++CREATE TABLE IF NOT EXISTS bot_status (
++    user_id TEXT PRIMARY KEY REFERENCES public."user" (id) ON DELETE CASCADE,
++    status TEXT NOT NULL DEFAULT 'offline',
++    last_seen TIMESTAMPTZ,
++    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
++);
++
++CREATE TABLE IF NOT EXISTS whatsapp_sessions (
++    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
++    user_id TEXT NOT NULL UNIQUE REFERENCES public."user" (id) ON DELETE CASCADE,
++    phone_number TEXT,
++    status TEXT NOT NULL DEFAULT 'disconnected',
++    last_connected_at TIMESTAMPTZ,
++    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
++    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
++);
++
++CREATE TABLE IF NOT EXISTS whatsapp_auth_state (
++    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
++    session_id UUID NOT NULL UNIQUE REFERENCES whatsapp_sessions (id) ON DELETE CASCADE,
++    encrypted_data TEXT NOT NULL,
++    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
++    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
++);
++
++CREATE INDEX IF NOT EXISTS activity_logs_user_created_idx
++    ON activity_logs (user_id, created_at DESC);
++CREATE INDEX IF NOT EXISTS activity_logs_user_event_idx
++    ON activity_logs (user_id, event_type, created_at DESC);
++CREATE INDEX IF NOT EXISTS warning_records_lookup_idx
++    ON warning_records (user_id, group_id, participant_jid, created_at DESC);
++CREATE INDEX IF NOT EXISTS groups_user_active_idx
++    ON groups (user_id, is_active);
++
++COMMIT;
++
+diff --git a/docs/database.md b/docs/database.md
+new file mode 100644
+--- /dev/null
++++ b/docs/database.md
+@@ -0,0 +1,35 @@
++# Banco de dados do Nexus Bot
++
++## Execução
++
++O projeto `nexus-bot-central` deve ser migrado primeiro, pois cria a tabela
++`public."user"`, usada como identidade pelos dois projetos. Depois execute:
++
++```bash
++psql "$NEXUS_DATABASE_URL" -v ON_ERROR_STOP=1 \
++  -f migrations/001_initial_schema.sql
++```
++
++A migration é idempotente para instalações novas e pode ser auditada antes da
++execução. Em produção, faça backup e execute uma migration por vez.
++
++## Tabelas
++
++| Tabela | Responsabilidade |
++| --- | --- |
++| `global_settings` | Nome, personalidade, prefixo e preferências do bot. |
++| `groups` | Grupos sincronizados do WhatsApp e seu estado no dashboard. |
++| `group_settings` | Gestão e recursos habilitados por grupo. |
++| `moderation_settings` | Anti-link, anti-spam, limites e ações de moderação. |
++| `welcome_settings` / `goodbye_settings` | Mensagens automáticas de entrada e saída. |
++| `warning_settings` | Limites e ação de advertências. |
++| `warning_records` | Histórico de advertências por participante. |
++| `activity_logs` | Eventos exibidos no dashboard. |
++| `group_message_stats` | Ranking de mensagens por grupo. |
++| `bot_status` | Estado online/offline e último heartbeat. |
++| `whatsapp_sessions` | Estado persistido de cada sessão. |
++| `whatsapp_auth_state` | Estado Baileys criptografado da sessão. |
++
++As tabelas de identidade (`user`, `session`, `account` e `verification`) são
++criadas pela migration do `nexus-bot-central`.
++
+

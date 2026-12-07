@@ -59,9 +59,20 @@ export async function syncWhatsAppGroups(
     whatsappGroups: WhatsAppGroup[],
 ): Promise<void> {
     validateUserId(userId);
+    const groups = Array.from(
+        new Map(
+            whatsappGroups
+                .filter((group) => typeof group.id === "string" && group.id.endsWith("@g.us"))
+                .map((group) => [group.id, group]),
+        ).values(),
+    );
+    const client = await pool.connect();
 
-    for (const group of whatsappGroups) {
-        await pool.query(
+    try {
+        await client.query("BEGIN");
+
+        for (const group of groups) {
+            await client.query(
             `INSERT INTO groups (
                 user_id,
                 group_jid,
@@ -74,19 +85,48 @@ export async function syncWhatsAppGroups(
                 name = EXCLUDED.name,
                 member_count = EXCLUDED.member_count,
                 updated_at = NOW()`,
-            [
+                [
                 userId,
                 group.id,
                 group.subject || "Grupo sem nome",
                 group.participants?.length ?? 0,
-            ],
-        );
+                ],
+            );
+        }
+
+        const groupJids = groups.map((group) => group.id);
+
+        if (groupJids.length > 0) {
+            await client.query(
+                `UPDATE groups
+                 SET is_active = FALSE, updated_at = NOW()
+                 WHERE user_id = $1
+                   AND is_active = TRUE
+                   AND NOT (group_jid = ANY($2::text[]))`,
+                [userId, groupJids],
+            );
+        } else {
+            await client.query(
+                `UPDATE groups
+                 SET is_active = FALSE, updated_at = NOW()
+                 WHERE user_id = $1
+                   AND is_active = TRUE`,
+                [userId],
+            );
+        }
+
+        await client.query("COMMIT");
+    } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+    } finally {
+        client.release();
     }
 
     activeGroupsCache.delete(userId);
 
     console.log(
-        `[GROUP SYNC] ${whatsappGroups.length} grupos sincronizados para o usuário ${userId}.`,
+        `[GROUP SYNC] ${groups.length} grupos sincronizados para o usuário ${userId}.`,
     );
 }
 

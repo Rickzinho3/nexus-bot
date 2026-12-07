@@ -35,6 +35,7 @@ interface SessionRuntime {
     heartbeat?: NodeJS.Timeout;
     reconnectTimeout?: NodeJS.Timeout;
     offlineBatchInterval?: NodeJS.Timeout;
+    groupSyncInterval?: NodeJS.Timeout;
     isConnecting: boolean;
     qrImage?: string;
     qrValue?: string;
@@ -99,6 +100,48 @@ function stopHeartbeat(runtime: SessionRuntime): void {
         clearInterval(runtime.heartbeat);
         runtime.heartbeat = undefined;
     }
+}
+
+function stopGroupSyncLoop(runtime: SessionRuntime): void {
+    if (runtime.groupSyncInterval) {
+        clearInterval(runtime.groupSyncInterval);
+        runtime.groupSyncInterval = undefined;
+    }
+}
+
+async function syncGroupsWithRetry(
+    userId: string,
+    sock: WASocket,
+): Promise<void> {
+    let lastError: unknown;
+
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+        try {
+            const groups = await sock.groupFetchAllParticipating();
+            const whatsappGroups = Object.values(groups);
+
+            await syncWhatsAppGroups(userId, whatsappGroups);
+
+            console.log(
+                `[GROUP SYNC] ${whatsappGroups.length} grupos sincronizados para ${userId}.`,
+            );
+            return;
+        } catch (error) {
+            lastError = error;
+            console.error(
+                `[GROUP SYNC] Falha na tentativa ${attempt}/3 para ${userId}:`,
+                error,
+            );
+
+            if (attempt < 3) {
+                await new Promise((resolve) =>
+                    setTimeout(resolve, attempt * 2_000),
+                );
+            }
+        }
+    }
+
+    throw lastError;
 }
 
 // SOCKET DA SESSÃO
@@ -341,6 +384,7 @@ export async function stopWhatsApp(
 
     stopHeartbeat(runtime);
     stopOfflineBatchLoop(runtime);
+    stopGroupSyncLoop(runtime);
 
     const sock = runtime.sock;
     runtime.sock = undefined;
@@ -638,24 +682,20 @@ export async function connectWhatsApp(
                     );
                 }
 
-                // SINCRONIZAÇÃO DE GRUPOS
-
                 try {
-                    const groups = await sock.groupFetchAllParticipating();
-                    const whatsappGroups = Object.values(groups);
+                    await syncGroupsWithRetry(userId, sock);
 
-                    console.log(
-                        `[GROUP SYNC] ${whatsappGroups.length} grupos encontrados para ${userId}.`,
-                    );
-
-                    await syncWhatsAppGroups(
-                        userId,
-                        whatsappGroups,
-                    );
-
-                    console.log(
-                        `[GROUP SYNC] Sincronização concluída para ${userId}.`,
-                    );
+                    stopGroupSyncLoop(runtime);
+                    runtime.groupSyncInterval = setInterval(() => {
+                        void syncGroupsWithRetry(userId, sock).catch(
+                            (error) => {
+                                console.error(
+                                    `[${logTime()}] [GROUP SYNC] Falha na sincronização periódica de ${userId}:`,
+                                    error,
+                                );
+                            },
+                        );
+                    }, 5 * 60_000);
                 } catch (error) {
                     console.error(
                         `[${logTime()}] [GROUP SYNC] Erro:`,
@@ -673,6 +713,7 @@ export async function connectWhatsApp(
 
                 stopOfflineBatchLoop(runtime);
                 stopHeartbeat(runtime);
+                stopGroupSyncLoop(runtime);
 
                 if (runtime.sock === sock) {
                     runtime.sock = undefined;

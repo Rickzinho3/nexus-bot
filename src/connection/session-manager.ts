@@ -143,20 +143,38 @@ export async function restoreExistingSessions(): Promise<void> {
     );
 
     for (const userId of userIds) {
-        try {
-            console.log(
-                `[SESSION MANAGER] Restaurando sessão do usuário ${userId}...`
-            );
+        let restored = false;
 
-            await startSession(userId);
+        for (let attempt = 1; attempt <= 3; attempt += 1) {
+            try {
+                console.log(
+                    `[SESSION MANAGER] Restaurando sessão do usuário ${userId} (tentativa ${attempt}/3)...`,
+                );
 
+                await startSession(userId);
+                restored = true;
+                break;
+            } catch (error) {
+                console.error(
+                    `[SESSION MANAGER] Falha ao restaurar sessão de ${userId} (tentativa ${attempt}/3):`,
+                    error,
+                );
+
+                if (attempt < 3) {
+                    await new Promise((resolve) =>
+                        setTimeout(resolve, attempt * 2_000),
+                    );
+                }
+            }
+        }
+
+        if (restored) {
             console.log(
-                `[SESSION MANAGER] Recuperação iniciada para ${userId}.`
+                `[SESSION MANAGER] Recuperação iniciada para ${userId}.`,
             );
-        } catch (error) {
+        } else {
             console.error(
-                `[SESSION MANAGER] Falha ao restaurar sessão de ${userId}:`,
-                error
+                `[SESSION MANAGER] Recuperação abandonada após 3 tentativas para ${userId}.`,
             );
         }
     }

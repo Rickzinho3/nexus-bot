@@ -267,7 +267,7 @@ export async function getWhatsAppSessionsToRestore(): Promise<string[]> {
         FROM whatsapp_sessions session
         INNER JOIN whatsapp_auth_state auth
             ON auth.session_id = session.id
-        WHERE session.status = 'connected'
+        WHERE session.status IN ('connected', 'connecting', 'waiting_qr', 'error')
         ORDER BY session.updated_at ASC
         `
     );
