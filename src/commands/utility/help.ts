@@ -1,7 +1,6 @@
-
 import type { Command } from "../types.js";
 import { getAllCommands } from "../index.js";
-import { isOwner } from "../../handlers/permissions.js";
+import { isGroupAdmin } from "../../handlers/permissions.js";
 
 import { getCommandPrefix } from "../../database/settings.js";
 
@@ -45,9 +44,15 @@ const menu: Command = {
     category: "utility",
     aliases: ["help", "ajuda"],
 
-    async execute({ args, message, sock, userId, reply }) {
+    async execute({ args, message, sock, userId, jid, reply }) {
         const allCommands = getAllCommands();
-        const owner = isOwner(message, sock);
+        let groupAdmin = false;
+        try {
+            const meta = await sock.groupMetadata(jid);
+            groupAdmin = isGroupAdmin(message, sock, meta.participants);
+        } catch {
+            groupAdmin = false;
+        }
         const requestedCategory = normalize(args[0] ?? "");
         const prefix = await getCommandPrefix(userId)
 
@@ -87,7 +92,7 @@ const menu: Command = {
                 "🧰 *Menu utilidades*",
             ];
 
-            if (owner) {
+            if (groupAdmin) {
                 lines.push("🛡️ *Menu admin*");
             }
 
@@ -113,7 +118,7 @@ const menu: Command = {
         }
 
         // Restringir categoria administrativa
-        if (requestedCategory === "admin" && !owner) {
+        if (requestedCategory === "admin" && !groupAdmin) {
             await reply(
                 "❌ Você não tem permissão para acessar essa categoria.",
             );
@@ -121,10 +126,8 @@ const menu: Command = {
         }
 
         // Buscar comandos da categoria
-        const categoryCommands = allCommands.filter(
-            (command) =>
-                category.values.includes(command.category.toLowerCase()) &&
-                (command.permission !== "owner" || owner),
+        const categoryCommands = allCommands.filter((command) =>
+            category.values.includes(command.category.toLowerCase()),
         );
 
         const lines = [
