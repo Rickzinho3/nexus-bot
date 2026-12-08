@@ -28,6 +28,7 @@ async function findCommandFiles(directory: string): Promise<string[]> {
             entry.isFile() &&
             entry.name.endsWith(".ts") &&
             !entry.name.endsWith(".d.ts") &&
+            !entry.name.endsWith(".test.ts") &&
             entry.name !== "index.ts" &&
             entry.name !== "types.ts"
         ) {
@@ -38,44 +39,51 @@ async function findCommandFiles(directory: string): Promise<string[]> {
     return files;
 }
 
-export async function loadCommands(): Promise<void> {
-    commands.clear();
-
+export async function loadCommands() {
     const files = await findCommandFiles(commandsDirectory);
 
     for (const file of files) {
-        const module = await import(pathToFileURL(file).href);
-        const command = module.default as Command | undefined;
+        try {
+            const module = await import(pathToFileURL(file).href);
+            const command: Command | undefined =
+                module.default ?? Object.values(module)[0];
 
-        if (!command?.name || typeof command.execute !== "function") {
-            console.warn(`[COMMANDS] Arquivo ignorado: ${file}`);
-            continue;
-        }
-
-        const names = [command.name, ...(command.aliases ?? [])];
-
-        for (const name of names) {
-            const normalizedName = name.toLowerCase();
-
-            if (commands.has(normalizedName)) {
-                throw new Error(
-                    `Comando ou alias duplicado: ${normalizedName}`,
+            if (
+                !command ||
+                typeof command !== "object" ||
+                typeof command.name !== "string" ||
+                typeof command.execute !== "function"
+            ) {
+                console.warn(
+                    `[COMMANDS] Arquivo ignorado (sem comando válido): ${file}`,
                 );
+                continue;
             }
 
-            commands.set(normalizedName, command);
-        }
+            commands.set(command.name, command);
 
-        console.log(`[COMMANDS] Carregado: ${command.name}`);
+            if (Array.isArray(command.aliases)) {
+                for (const alias of command.aliases) {
+                    if (typeof alias === "string" && alias.trim() !== "") {
+                        commands.set(alias, command);
+                    }
+                }
+            }
+        } catch (error) {
+            console.error(
+                `[COMMANDS] Erro ao carregar comando ${file}:`,
+                error,
+            );
+        }
     }
 
-    console.log(`[COMMANDS] ${files.length} arquivo(s) encontrado(s).`);
+    console.log(`[COMMANDS] ${commands.size} comandos carregados.`);
 }
 
 export function getCommand(name: string): Command | undefined {
-    return commands.get(name.toLowerCase());
+    return commands.get(name);
 }
 
 export function getAllCommands(): Command[] {
-    return [...new Set(commands.values())];
+    return Array.from(new Map(commands.values().map((command) => [command.name, command])).values());
 }
