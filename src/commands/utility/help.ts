@@ -47,7 +47,7 @@ const menu: Command = {
 
     async execute({ args, message, userId, reply }) {
         const allCommands = getAllCommands();
-        const owner = isOwner(message);
+        const owner = isOwner(message, userId);
         const requestedCategory = normalize(args[0] ?? "");
         const prefix = await getCommandPrefix(userId)
 
