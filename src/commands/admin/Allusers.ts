@@ -6,7 +6,7 @@ const users: Command = {
     description: "Lista todos os usuários do banco",
     category: "admin",
     aliases: ["u"],
-    permission: "owner",
+    permission: "admin",
 
     async execute({ reply }) {
         const users = await getAllUsers();
