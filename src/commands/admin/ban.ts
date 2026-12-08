@@ -7,7 +7,7 @@ const ban: Command = {
     description: "Remove um membro do grupo",
     category: "admin",
     aliases: ["kick", "remover"],
-    permission: "owner",
+    permission: "admin",
 
     async execute({ sock, jid, message, userId, reply }) {
         // Verifica se existe uma menção
