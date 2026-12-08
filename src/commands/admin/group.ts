@@ -12,7 +12,7 @@ const group: Command = {
     name: "group",
     description: "Abre o menu de gerenciamento de grupos",
     category: "admin",
-    permission: "owner",
+    permission: "admin",
     aliases: ["grupo", "groups"],
 
     async execute({ reply, sock, userId, jid, args }) {
