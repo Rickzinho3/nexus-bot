@@ -1,4 +1,3 @@
-
 import type { Command } from "../types.js";
 import { getCommandPrefix } from "../../database/settings.js";
 
@@ -8,6 +7,7 @@ const ban: Command = {
     category: "admin",
     aliases: ["kick", "remover"],
     permission: "admin",
+    usage: "ban @membro",
 
     async execute({ sock, jid, message, userId, reply }) {
         // Verifica se existe uma menção
@@ -30,7 +30,7 @@ const ban: Command = {
             );
 
             await reply(
-                `🚫 ${participants.length > 1 ? "Membros removidos" : "Membro removido"} com sucesso.`,
+                `✅ ${participants.length > 1 ? "Membros removidos" : "Membro removido"} com sucesso.`,
             );
         } catch (error) {
             console.error("[BAN] Erro ao remover membro:", error);
