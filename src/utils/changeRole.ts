@@ -2,18 +2,14 @@
 import { jidNormalizedUser } from "@whiskeysockets/baileys";
 import type { Command } from "../commands/types.js";
 
-
 type Ctx = Parameters<Command["execute"]>[0];
-
 
 export async function mudarCargo({ sock, message, reply, groupMeta }: Ctx, acao: "promote" | "demote") {
     const chat = message.key.remoteJid!;
     if (!chat.endsWith("@g.us")) return void await reply("Esse comando só funciona em grupos.");
 
-
     const meta = groupMeta ?? await sock.groupMetadata(chat);
     const { participants } = meta;
-
 
     // A pessoa pode vir identificada pelo número ou pelo LID
     const achar = (...ids: (string | null | undefined)[]) => {
@@ -32,19 +28,17 @@ export async function mudarCargo({ sock, message, reply, groupMeta }: Ctx, acao:
 
     const info = message.message?.extendedTextMessage?.contextInfo;
     const alvo = achar(info?.mentionedJid?.[0] ?? info?.participant);
-    if (!alvo) return void await reply(`Marque alguém ou responda uma mensagem com .${acao}`);
 
+    if (!alvo) return void await reply(`Marque alguém ou responda uma mensagem com .${acao}`);
     if (acao === "promote" && alvo.admin) return void await reply("Essa pessoa já é admin.");
     if (acao === "demote" && !alvo.admin) return void await reply("Essa pessoa não é admin.");
     if (alvo.admin === "superadmin") return void await reply("Não dá pra rebaixar o criador do grupo.");
 
-
     try {
-        if (acao === "promote") await sock.groupParticipantsUpdate(chat, [alvo.id], "promote");
-        else await sock.groupParticipantsUpdate(chat, [alvo.id], "demote");
-        await reply(`✅ ${acao === "promote" ? "Promovido" : "Rebaixado"}: @${alvo.id.split("@")[0]}`, [alvo.id]);
-    } catch (e: any) {
+        await sock.groupParticipantsUpdate(chat, [alvo.id], acao);
+        await reply(acao === "promote" ? "⬆️ Promovido a admin." : "⬇️ Removido de admin.");
+    } catch (e) {
         console.error(e);
-        await reply("Falhou — verifique se o bot é admin.");
+        await reply("Não consegui alterar o cargo.");
     }
 }
