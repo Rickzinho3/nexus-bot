@@ -111,7 +111,7 @@ export async function handleMessages(
         // Permitir ao dono reativar/gerenciar o grupo pelo comando group.
         if (
             commandName?.toLowerCase() === "group" &&
-            isOwner(message)
+            isOwner(message, userId)
         ) {
             const command = getCommand("group");
 
@@ -223,7 +223,7 @@ export async function handleMessages(
     // VERIFICAR PERMISSÕES
     if (
         command.permission === "owner" &&
-        !isOwner(message)
+        !isOwner(message, userId)
     ) {
         await sock.sendMessage(
             jid,
