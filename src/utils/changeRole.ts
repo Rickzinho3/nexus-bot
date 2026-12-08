@@ -4,11 +4,12 @@ import type { Command } from "../commands/types.js";
 
 type Ctx = Parameters<Command["execute"]>[0];
 
-export async function mudarCargo({ sock, message, reply }: Ctx, acao: "promote" | "demote") {
+export async function mudarCargo({ sock, message, reply, groupMeta }: Ctx, acao: "promote" | "demote") {
     const chat = message.key.remoteJid!;
     if (!chat.endsWith("@g.us")) return void await reply("Esse comando só funciona em grupos.");
 
-    const { participants } = await sock.groupMetadata(chat);
+    const meta = groupMeta ?? await sock.groupMetadata(chat);
+    const { participants } = meta;
 
     // A pessoa pode vir identificada pelo número ou pelo LID
     const achar = (...ids: (string | null | undefined)[]) => {

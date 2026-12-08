@@ -1,10 +1,10 @@
-
 import type {
+    GroupMetadata,
     WASocket,
     WAMessage,
 } from "@whiskeysockets/baileys";
 
-import { isOwner } from "./permissions.js";
+import { getSenderJid, isGroupAdmin, isOwner } from "./permissions.js";
 import { getCommand } from "../commands/index.js";
 import { logActivityEvent } from "../database/activity.js";
 import { isDashboardGroupActive } from "../database/groups.js";
@@ -111,7 +111,7 @@ export async function handleMessages(
         // Permitir ao dono reativar/gerenciar o grupo pelo comando group.
         if (
             commandName?.toLowerCase() === "group" &&
-            isOwner(message, userId)
+            isOwner(message, sock)
         ) {
             const command = getCommand("group");
 
@@ -221,18 +221,31 @@ export async function handleMessages(
     );
 
     // VERIFICAR PERMISSÕES
-    if (
-        command.permission === "owner" &&
-        !isOwner(message, userId)
-    ) {
-        await sock.sendMessage(
-            jid,
-            {
-                text: "❌ Você não tem permissão para executar este comando.",
-            },
-            { quoted: message },
-        );
-
+    const senderJid = getSenderJid(message, sock);
+    const owner = isOwner(message, sock);
+    let groupMeta: GroupMetadata | undefined;
+    let groupAdmin = false;
+    if (command.permission === "admin") {
+        try {
+            groupMeta = await sock.groupMetadata(jid);
+            groupAdmin = isGroupAdmin(message, sock, groupMeta.participants);
+        } catch {
+            groupMeta = undefined;
+            groupAdmin = false;
+        }
+    }
+    const negar = async () => {
+        console.log(`[permissão] Negado: ${command.name} para ${senderJid}`);
+        await sock.sendMessage(jid,
+            { text: "Você não tem permissão para executar este comando." },
+            { quoted: message });
+    };
+    if (command.permission === "owner" && !owner) {
+        await negar();
+        return;
+    }
+    if (command.permission === "admin" && !groupAdmin && !owner) {
+        await negar();
         return;
     }
 
@@ -254,6 +267,7 @@ export async function handleMessages(
                     { quoted: message },
                 );
             },
+            senderJid, isOwner: owner, isGroupAdmin: groupAdmin, groupMeta,
         });
 
     } catch (error) {
