@@ -193,3 +193,26 @@ export async function setDashboardGroupActive(
 
     activeGroupsCache.delete(userId);
 }
+
+export async function countGroups(userId: string): Promise<number> {
+    validateUserId(userId);
+    const result = await pool.query<{ count: number }>(
+        `SELECT COUNT(*)::int AS count
+         FROM groups
+         WHERE user_id = $1
+           AND is_active = TRUE`,
+        [userId],
+    );
+    return result.rows[0]?.count ?? 0;
+}
+
+
+
+
+
+
+
+
+
+
+
