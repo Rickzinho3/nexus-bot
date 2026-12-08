@@ -54,13 +54,10 @@ export const menu: Command = {
     description: "Exibe o menu de comandos.",
     category: "utility",
     aliases: ["help", "ajuda"],
-    async execute({ userId, jid, args, reply, message }) {
-        const prefix = await getCommandPrefix(userId)
+    async execute({ userId, jid, args, reply, message, sock }) {
+        const prefix = await getCommandPrefix(userId);
 
-        const categoryKey = (args[0]?.toLowerCase() ??
-            "") as keyof typeof categories;
-
-        const requestedCategory = categoryKey || null;
+        const requestedCategory = args[0]?.toLowerCase() || null;
 
         // Menu de informações
         if (requestedCategory === "info") {
@@ -119,9 +116,19 @@ export const menu: Command = {
         );
 
         const inGroup = jid.endsWith("@g.us");
-        const senderIsGroupAdmin = inGroup
-            ? await isGroupAdmin(jid, message)
-            : false;
+        let senderIsGroupAdmin = false;
+        if (inGroup && sock) {
+            try {
+                const groupMetadata = await sock.groupMetadata(jid);
+                senderIsGroupAdmin = isGroupAdmin(
+                    message,
+                    sock,
+                    groupMetadata.participants,
+                );
+            } catch {
+                senderIsGroupAdmin = false;
+            }
+        }
         const showAdminCommands = !inGroup || senderIsGroupAdmin;
 
         const visibleCommands = commands.filter(
