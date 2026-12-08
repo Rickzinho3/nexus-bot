@@ -73,3 +73,8 @@ export function getAllCommands(): Command[] {
         ).values(),
     );
 }
+
+export function getCommand(name: string): Command | undefined {
+    return commands.get(name);
+}
+
