@@ -1,12 +1,8 @@
-
-
 import type { Command } from "../types.js";
 import { getAllCommands } from "../index.js";
 import { isOwner } from "../../handlers/permissions.js";
 
-
 import { getCommandPrefix } from "../../database/settings.js";
-
 
 const categories = {
     figurinhas: {
@@ -35,7 +31,6 @@ const categories = {
     },
 };
 
-
 function normalize(value: string): string {
     return value
         .toLowerCase()
@@ -43,20 +38,17 @@ function normalize(value: string): string {
         .replace(/[\u0300-\u036f]/g, "");
 }
 
-
 const menu: Command = {
     name: "menu",
     description: "Exibe o menu de comandos.",
     category: "utility",
     aliases: ["help", "ajuda"],
 
-
     async execute({ args, message, sock, userId, reply }) {
         const allCommands = getAllCommands();
         const owner = isOwner(message, sock);
         const requestedCategory = normalize(args[0] ?? "");
         const prefix = await getCommandPrefix(userId)
-
 
         // Menu de informações
         if (requestedCategory === "info") {
@@ -70,3 +62,92 @@ const menu: Command = {
                     "",
                     "📖 Use *.menu* para consultar os comandos disponíveis.",
                 ].join("\n"),
+            );
+
+            return;
+        }
+
+        // Menu principal
+        if (!requestedCategory) {
+            const lines = [
+                "🗿 *NEXUS BOT*",
+                "",
+                "*Os mais usados* 👇",
+                "",
+                `🖼️ *${prefix}sticker | ${prefix}s* - Na legenda de uma foto e vira *figurinha*`,
+                `🔊 *${prefix}sticker | ${prefix}s* num vídeo - Cria uma *figurinha com áudio*`,
+                // "🎮 *.forca* - Jogo da forca no grupo",
+                "",
+                "*Categorias*",
+                "🖼️ *Menu figurinhas*",
+                "🎉 *Menu brincadeiras*",
+                "🎮 *Menu jogos*",
+                "🤖 *Menu IA*",
+                "🧰 *Menu utilidades*",
+            ];
+
+            if (owner) {
+                lines.push("🛡️ *Menu admin*");
+            }
+
+            lines.push(
+                "ℹ️ *Menu info*",
+                "",
+                `Use *${prefix}menu <categoria>* para acessar.`,
+            );
+
+            await reply(lines.join("\n"));
+            return;
+        }
+
+        // Menu de categoria
+        const category =
+            categories[requestedCategory as keyof typeof categories];
+
+        if (!category) {
+            await reply(
+                "❌ Categoria não encontrada.\n\nUse *.menu* para consultar as categorias disponíveis.",
+            );
+            return;
+        }
+
+        // Restringir categoria administrativa
+        if (requestedCategory === "admin" && !owner) {
+            await reply(
+                "❌ Você não tem permissão para acessar essa categoria.",
+            );
+            return;
+        }
+
+        // Buscar comandos da categoria
+        const categoryCommands = allCommands.filter(
+            (command) =>
+                category.values.includes(command.category.toLowerCase()) &&
+                (command.permission !== "owner" || owner),
+        );
+
+        const lines = [
+            category.title,
+            "",
+        ];
+
+        if (categoryCommands.length === 0) {
+            lines.push("Ainda não há comandos nesta categoria.");
+        } else {
+            for (const command of categoryCommands) {
+                const usage =
+                    command.name === "ban"
+                        ? `${prefix}ban @membro`
+                        : `${prefix}${command.name}`;
+
+                lines.push(
+                    `*${usage}* — ${command.description}`,
+                );
+            }
+        }
+
+        await reply(lines.join("\n"));
+    },
+};
+
+export default menu;
