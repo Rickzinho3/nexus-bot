@@ -1,273 +1,130 @@
-
 import type {
+    GroupMetadata,
     WASocket,
     WAMessage,
 } from "@whiskeysockets/baileys";
-
-import { isOwner } from "./permissions.js";
+import { getSenderJid, isGroupAdmin, isOwner } from "./permissions.js";
 import { getCommand } from "../commands/index.js";
 import { logActivityEvent } from "../database/activity.js";
-import { isDashboardGroupActive } from "../database/groups.js";
+import { isDashboardGroupActive } from "../database/groupDashboard.js";
 import { getCommandPrefix } from "../database/settings.js";
 import { registerGroupMessage } from "../database/ranking.js";
 import { getGroupSettings } from "../database/group-settings.js";
-
 import { handleAntiLink, handleAntiSpam } from "./moderation.js";
 
 async function recordMessageProcessed(
     userId: string,
-    groupJid: string,
+    groupId: string,
     participantName: string | null,
     description: string,
 ): Promise<void> {
     try {
         await logActivityEvent({
             userId,
-            groupJid,
+            groupId,
             eventType: "message_processed",
             participantName,
             description,
         });
     } catch (error) {
-        console.error("[ACTIVITY] Erro ao registrar mensagem:", error);
+        console.error("Erro ao registrar mensagem processada:", error);
     }
 }
 
-async function recordRankingMessage(
-    userId: string,
-    groupJid: string,
-    participantJid: string,
-    participantName: string | null,
-): Promise<void> {
-    try {
-        await registerGroupMessage(
-            userId,
-            groupJid,
-            participantJid,
-            participantName,
-        );
-    } catch (error) {
-        console.error("[RANKING] Erro ao registrar mensagem:", error);
-    }
-}
-
-export async function handleMessages(
-    sock: WASocket,
-    userId: string,
-    message: WAMessage,
-): Promise<void> {
-    if (!userId?.trim()) {
-        console.error("[MESSAGES] userId inválido.");
-        return;
-    }
-
+export async function handleMessage(sock: WASocket, message: WAMessage) {
     const jid = message.key.remoteJid;
+    if (!jid || !message.message) return;
 
-    if (!jid || !jid.endsWith("@g.us")) return;
-
-    const content = message.message;
-    if (!content) return;
-
-    // Não ignorar mensagens fromMe: o dono usa o próprio número do bot.
-
+    const isGroup = jid.endsWith("@g.us");
+    const userId = message.key.participant || jid;
     const text =
-        content.conversation ??
-        content.extendedTextMessage?.text ??
-        content.imageMessage?.caption ??
-        content.videoMessage?.caption ??
+        message.message.conversation ||
+        message.message.extendedTextMessage?.text ||
         "";
 
-    const prefix = await getCommandPrefix(userId);
-    const participantName = message.pushName?.trim() || null;
+    if (!text) return;
 
-    let groupIsActive = false;
-    let groupIsManaged = false;
+    const prefix = await getCommandPrefix();
+    const isCommand = text.startsWith(prefix);
 
-    try {
-        groupIsActive = await isDashboardGroupActive(userId, jid);
+    if (isGroup) {
+        await registerGroupMessage(jid, userId);
+    }
 
-        if (groupIsActive) {
-            const settings = await getGroupSettings(userId, jid);
-            groupIsManaged = settings?.managed ?? true;
+    if (isGroup) {
+        const blocked = await handleAntiLink(sock, message, text);
+        if (blocked) return;
+        const spamBlocked = await handleAntiSpam(sock, message, text);
+        if (spamBlocked) return;
+    }
+
+    if (!isCommand) return;
+
+    const args = text.slice(prefix.length).trim().split(/\s+/);
+    const commandName = args.shift()?.toLowerCase();
+    if (!commandName) return;
+
+    const command = getCommand(commandName);
+    if (!command) return;
+
+    const reply = async (text: string) => {
+        await sock.sendMessage(jid, { text }, { quoted: message });
+    };
+
+    const trimmed = text.slice(prefix.length).trim();
+
+    if (isGroup) {
+        const { getGroupSettings: readSettings } = await import(
+            "../database/group-settings.js"
+        );
+        const settings = await readSettings(jid);
+        const isGroupPaused = settings.paused;
+        if (isGroupPaused && command.name !== "pause" && !isOwner(message, sock)) {
+            await reply("⏸️ Este grupo está pausado. Apenas o dono pode usar comandos.");
+            return;
         }
-
-        console.log("[DEBUG] Grupo ativo:", groupIsActive);
-        console.log("[DEBUG] Gestão ativada:", groupIsManaged);
-    } catch (error) {
-        console.error(
-            "[GROUPS] Erro ao verificar configurações do grupo:",
-            error,
-        );
-
-        return;
-    }
-
-    // Bloquear toda a gestão quando o grupo estiver pausado.
-    if (!groupIsManaged) {
-        const [commandName] = text.startsWith(prefix)
-            ? text.slice(prefix.length).trim().split(/\s+/)
-            : [];
-
-        // Permitir ao dono reativar/gerenciar o grupo pelo comando group.
-        if (
-            commandName?.toLowerCase() === "group" &&
-            isOwner(message, userId)
-        ) {
-            const command = getCommand("group");
-
-            if (command) {
-                await command.execute({
-                    sock,
-                    userId,
-                    jid,
-                    args: text.slice(prefix.length).trim().split(/\s+/).slice(1),
-                    message,
-                    reply: async (replyText, mentions = []) => {
-                        await sock.sendMessage(
-                            jid,
-                            {
-                                text: replyText,
-                                ...(mentions.length > 0 ? { mentions } : {}),
-                            },
-                            { quoted: message },
-                        );
-                    },
-                });
-            }
+        if (isGroupPaused && command.name !== "pause") {
+            await command.execute({ sock, userId, jid, args, message, reply });
+            return;
         }
-
-        return;
     }
-
-    // ANTI-SPAM
-    const wasSpam = await handleAntiSpam(
-        sock,
-        userId,
-        jid,
-        message,
-        text,
-    );
-
-    if (wasSpam) return;
-
-    // ANTI-LINK
-    const wasModerated = await handleAntiLink(
-        sock,
-        userId,
-        jid,
-        message,
-        text,
-    );
-
-    if (wasModerated) return;
-
-    // REGISTRAR MENSAGEM NO RANKING
-    if (message.key.participant) {
-        await recordRankingMessage(
-            userId,
-            jid,
-            message.key.participant,
-            participantName,
-        );
-    }
-
-    // IGNORAR MENSAGENS SEM PREFIXO
-    if (!text.startsWith(prefix)) {
-        await recordMessageProcessed(
-            userId,
-            jid,
-            participantName,
-            "Mensagem processada no grupo",
-        );
-
-        return;
-    }
-
-    // IDENTIFICAR COMANDO E ARGUMENTOS
-    const [commandName, ...args] = text
-        .slice(prefix.length)
-        .trim()
-        .split(/\s+/);
-
-    if (!commandName) {
-        await recordMessageProcessed(
-            userId,
-            jid,
-            participantName,
-            "Mensagem processada no grupo",
-        );
-
-        return;
-    }
-
-    const command = getCommand(commandName.toLowerCase());
-
-    if (!command) {
-        await recordMessageProcessed(
-            userId,
-            jid,
-            participantName,
-            "Mensagem processada no grupo",
-        );
-
-        return;
-    }
-
-    await recordMessageProcessed(
-        userId,
-        jid,
-        participantName,
-        `Comando ${prefix}${command.name} processado`,
-    );
 
     // VERIFICAR PERMISSÕES
-    if (
-        command.permission === "owner" &&
-        !isOwner(message, userId)
-    ) {
-        await sock.sendMessage(
-            jid,
-            {
-                text: "❌ Você não tem permissão para executar este comando.",
-            },
-            { quoted: message },
-        );
-
+    const senderJid = getSenderJid(message, sock);
+    const owner = isOwner(message, sock);
+    let groupMeta: GroupMetadata | undefined;
+    let groupAdmin = false;
+    if (command.permission === "admin") {
+        try {
+            groupMeta = await sock.groupMetadata(jid);
+            groupAdmin = isGroupAdmin(message, sock, groupMeta.participants);
+        } catch {
+            groupMeta = undefined;
+            groupAdmin = false;
+        }
+    }
+    const negar = async () => {
+        console.log(`[permissão] Negado: ${command.name} para ${senderJid}`);
+        await sock.sendMessage(jid,
+            { text: "Você não tem permissão para executar este comando." },
+            { quoted: message });
+    };
+    if (command.permission === "owner" && !owner) {
+        await negar();
         return;
     }
-
-    // EXECUTAR COMANDO
-    try {
-        await command.execute({
-            sock,
-            userId,
-            jid,
-            args,
-            message,
-            reply: async (replyText, mentions = []) => {
-                await sock.sendMessage(
-                    jid,
-                    {
-                        text: replyText,
-                        ...(mentions.length > 0 ? { mentions } : {}),
-                    },
-                    { quoted: message },
-                );
-            },
-        });
-
-    } catch (error) {
-        console.error(
-            `[COMMANDS] Erro ao executar ${commandName}:`,
-            error,
-        );
-
-        await sock.sendMessage(
-            jid,
-            {
-                text: "❌ Ocorreu um erro ao executar esse comando.",
-            },
-            { quoted: message },
-        );
+    if (command.permission === "admin" && !groupAdmin && !owner) {
+        await negar();
+        return;
     }
+    // EXECUTAR COMANDO
+    await command.execute({
+        sock, userId, jid, args, message, reply,
+        senderJid, isOwner: owner, isGroupAdmin: groupAdmin, groupMeta,
+    });
+
+    const participantName =
+        message.pushName || message.key.participant || userId;
+    const description = `Comando executado: ${prefix}${trimmed}`;
+    await recordMessageProcessed(userId, jid, participantName, description);
 }
