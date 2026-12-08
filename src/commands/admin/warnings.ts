@@ -7,7 +7,7 @@ const warnings: Command = {
     description: "Consulta as advertências de um membro.",
     category: "admin",
     aliases: ["advertencias", "warns"],
-    permission: "owner",
+    permission: "admin",
 
     async execute({ userId, jid, message, reply }) {
         if (!jid.endsWith("@g.us")) {
