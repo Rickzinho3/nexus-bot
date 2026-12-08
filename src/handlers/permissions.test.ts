@@ -6,7 +6,7 @@ import {
     isGroupAdmin,
     isOwner,
     normalizeNumber,
-} from "./permissions";
+} from "./permissions.js";
 
 const OWNER_JID = "5511999999999@s.whatsapp.net";
 
