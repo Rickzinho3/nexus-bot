@@ -11,7 +11,7 @@ const warn: Command = {
     description: "Adverte um membro do grupo.",
     category: "admin",
     aliases: ["advertir"],
-    permission: "owner",
+    permission: "admin",
 
     async execute({ sock, userId, jid, args, message, reply }) {
         if (!jid.endsWith("@g.us")) {
