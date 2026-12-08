@@ -1,3 +1,4 @@
+
 import type { Command } from "../types.js";
 import { getAllCommands } from "../index.js";
 import { isOwner } from "../../handlers/permissions.js";
