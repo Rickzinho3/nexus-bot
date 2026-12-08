@@ -3,6 +3,7 @@ import type { GroupMetadata, WAMessage, WASocket } from "@whiskeysockets/baileys
 import {
     getOwnerJids,
     getSenderJid,
+    getSenderJids,
     isGroupAdmin,
     isOwner,
     normalizeNumber,
@@ -64,6 +65,20 @@ describe("getOwnerJids", () => {
     });
 });
 
+describe("getSenderJids", () => {
+    it("prefere o número de telefone (participantAlt) ao LID", () => {
+        const senders = getSenderJids(
+            fakeMessage({
+                participant: "123456789012345@lid",
+                participantAlt: OWNER_JID,
+            }),
+            fakeSock(),
+        );
+        expect(senders[0]).toBe(OWNER_JID);
+        expect(senders).toContain("123456789012345@lid");
+    });
+});
+
 describe("isOwner", () => {
     beforeEach(() => {
         process.env.ADMIN_NUMBER = "5511999999999";
@@ -84,6 +99,30 @@ describe("isOwner", () => {
     });
     it("o número do bot não vale como dono", () => {
         expect(isOwner(fakeMessage({ fromMe: true }), fakeSock())).toBe(false);
+    });
+
+    it("reconhece o dono quando o WhatsApp identifica por LID", () => {
+        expect(
+            isOwner(
+                fakeMessage({
+                    participant: "123456789012345@lid",
+                    participantAlt: OWNER_JID,
+                }),
+                fakeSock(),
+            ),
+        ).toBe(true);
+    });
+
+    it("nega LID sem o número do dono em participantAlt", () => {
+        expect(
+            isOwner(
+                fakeMessage({
+                    participant: "123456789012345@lid",
+                    participantAlt: "5511777777777@s.whatsapp.net",
+                }),
+                fakeSock(),
+            ),
+        ).toBe(false);
     });
 });
 
@@ -106,5 +145,18 @@ describe("isGroupAdmin", () => {
     });
     it("dono que não é admin do grupo passa", () => {
         expect(isGroupAdmin(fakeMessage(), fakeSock(), [])).toBe(true);
+    });
+
+    it("reconhece admin identificado por LID", () => {
+        expect(
+            isGroupAdmin(
+                fakeMessage({
+                    participant: "123456789012345@lid",
+                    participantAlt: OWNER_JID,
+                }),
+                fakeSock(),
+                [{ id: "123456789012345@lid", admin: "admin" }],
+            ),
+        ).toBe(true);
     });
 });
