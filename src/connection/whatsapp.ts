@@ -224,6 +224,9 @@ async function downloadProfilePicture(
             "image",
             PROFILE_PICTURE_TIMEOUT_MS,
         );
+        if (!url) {
+            return null;
+        }
         return { url, directPath: "" };
     } catch {
         return null;
