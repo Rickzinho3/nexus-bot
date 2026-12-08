@@ -4,7 +4,7 @@ import type {
     WAMessage,
 } from "@whiskeysockets/baileys";
 
-import { getSenderJid, isGroupAdmin, isOwner } from "./permissions.js";
+import { getSenderJid, isGroupAdmin } from "./permissions.js";
 import { getCommand } from "../commands/index.js";
 import { logActivityEvent } from "../database/activity.js";
 import { isDashboardGroupActive } from "../database/groups.js";
@@ -108,11 +108,17 @@ export async function handleMessages(
             ? text.slice(prefix.length).trim().split(/\s+/)
             : [];
 
-        // Permitir ao dono reativar/gerenciar o grupo pelo comando group.
-        if (
-            commandName?.toLowerCase() === "group" &&
-            isOwner(message, sock)
-        ) {
+        // Permitir a um admin do grupo reativar/gerenciar o grupo pelo comando group.
+        let pausedGroupAdmin = false;
+        if (commandName?.toLowerCase() === "group") {
+            try {
+                const meta = await sock.groupMetadata(jid);
+                pausedGroupAdmin = isGroupAdmin(message, sock, meta.participants);
+            } catch {
+                pausedGroupAdmin = false;
+            }
+        }
+        if (pausedGroupAdmin) {
             const command = getCommand("group");
 
             if (command) {
@@ -222,7 +228,6 @@ export async function handleMessages(
 
     // VERIFICAR PERMISSÕES
     const senderJid = getSenderJid(message, sock);
-    const owner = isOwner(message, sock);
     let groupMeta: GroupMetadata | undefined;
     let groupAdmin = false;
     if (command.permission === "admin") {
@@ -240,11 +245,7 @@ export async function handleMessages(
             { text: "Você não tem permissão para executar este comando." },
             { quoted: message });
     };
-    if (command.permission === "owner" && !owner) {
-        await negar();
-        return;
-    }
-    if (command.permission === "admin" && !groupAdmin && !owner) {
+    if (command.permission === "admin" && !groupAdmin) {
         await negar();
         return;
     }
@@ -267,7 +268,7 @@ export async function handleMessages(
                     { quoted: message },
                 );
             },
-            senderJid, isOwner: owner, isGroupAdmin: groupAdmin, groupMeta,
+            senderJid, isGroupAdmin: groupAdmin, groupMeta,
         });
 
     } catch (error) {
