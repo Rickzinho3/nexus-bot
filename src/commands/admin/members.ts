@@ -5,7 +5,7 @@ const members: Command = {
     description: "Lista os participantes do grupo",
     category: "admin",
     aliases: ["membros", "usersgroup"],
-    permission: "owner",
+    permission: "admin",
 
 
     async execute({ sock, jid, reply }) {
