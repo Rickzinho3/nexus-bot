@@ -23,9 +23,9 @@ export interface CommandContext {
 export interface Command {
     name: string;
     description: string;
+    usage?: string;
     category: string;
     permission?: CommandPermission;
     aliases?: string[];
-
     execute(context: CommandContext): Promise<void>;
 }
