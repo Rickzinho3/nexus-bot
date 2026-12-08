@@ -1,4 +1,3 @@
-
 import { pool } from "./index.js";
 
 export async function updateBotStatus(
@@ -28,20 +27,49 @@ export async function updateBotStatus(
     console.log(`[DATABASE] Status do bot (${userId}): ${status}`);
 }
 
-export async function getBotStatus(
-    userId: string,
-): Promise<string | null> {
+export async function getBotStatus(userId: string): Promise<string | null> {
     if (!userId?.trim()) {
         throw new Error("[DATABASE] userId não foi definido.");
     }
 
-    const result = await pool.query<{ status: string }>(
-        `SELECT status
-         FROM bot_status
-         WHERE user_id = $1
-         LIMIT 1`,
+    const result = await pool.query(
+        `SELECT status FROM bot_status
+        WHERE user_id = $1`,
         [userId],
     );
 
-    return result.rows[0]?.status ?? null;
+    if (result.rows.length === 0) {
+        return null;
+    }
+
+    return result.rows[0].status;
+}
+
+/**
+ * Status do bot com o instante da última atualização (last_seen).
+ * Usado pelos comandos de ping e de informações para calcular há
+ * quanto tempo o bot está off-line.
+ */
+export async function getBotStatusDetails(userId: string): Promise<{
+    status: string;
+    last_seen: string | null;
+} | null> {
+    if (!userId?.trim()) {
+        throw new Error("[DATABASE] userId não foi definido.");
+    }
+
+    const result = await pool.query<{
+        status: string;
+        last_seen: string | null;
+    }>(
+        `SELECT status, last_seen FROM bot_status
+        WHERE user_id = $1`,
+        [userId],
+    );
+
+    if (result.rows.length === 0) {
+        return null;
+    }
+
+    return result.rows[0];
 }
