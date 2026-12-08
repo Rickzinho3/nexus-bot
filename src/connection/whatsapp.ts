@@ -34,9 +34,15 @@ export type SessionRuntime = {
     connectedAt?: number;
     currentQr?: string;
     qrGeneratedAt?: number;
-    profilePicture?: string;
+    profilePicture?: { picture: ProfilePicture | null; fetchedAt: number };
+    profilePictureLoading?: Promise<ProfilePicture | null>;
     reconnectAttempts?: number;
     onDisconnect?: () => void;
+    method?: ConnectionMethod;
+    pairingPhone?: string;
+    pairingCode?: string;
+    pairingExpiresAt?: number;
+    qrImage?: string;
 };
 
 const sessions = new Map<string, SessionRuntime>();
@@ -45,6 +51,22 @@ const SESSION_TIMEOUT_MS = 60_000;
 const AUTH_DIR = process.env.WHATSAPP_AUTH_DIR ?? "/data/whatsapp-sessions";
 const RECONNECT_BASE_DELAY = 1000;
 const MAX_RECONNECT_ATTEMPTS = 10;
+
+export interface ProfilePicture {
+    url: string;
+    directPath: string;
+}
+
+export type ConnectionMethod = "qr" | "code";
+
+export interface ConnectOptions {
+    method?: ConnectionMethod;
+    phoneNumber?: string;
+}
+
+const PAIRING_CODE_TTL_MS = 120_000;
+const PROFILE_PICTURE_TTL_MS = 60_000;
+const PROFILE_PICTURE_TIMEOUT_MS = 30_000;
 
 function delay(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
@@ -99,6 +121,20 @@ export function getWhatsAppPhoneNumber(userId: string): string | undefined {
     return jidNormalizedUser(userIdFromSocket).split("@")[0];
 }
 
+export function toInternationalPhone(
+    value: string | null | undefined,
+): string | null {
+    if (!value || value.includes("@lid")) {
+        return null;
+    }
+    const raw = value.split("@")[0]?.split(":")[0] ?? "";
+    const digits = raw.replace(/\D/g, "");
+    if (!/^[1-9]\d{7,14}$/.test(digits)) {
+        return null;
+    }
+    return `+${digits}`;
+}
+
 // INSTANTE DA CONEXÃO
 /**
  * Instante (ms) em que a conexão atual do WhatsApp foi estabelecida,
@@ -107,6 +143,125 @@ export function getWhatsAppPhoneNumber(userId: string): string | undefined {
  */
 export function getWhatsAppConnectedAt(userId: string): number | null {
     return sessions.get(userId)?.connectedAt ?? null;
+}
+
+// QR, CÓDIGO DE PAREAMENTO E PERFIL
+export function getWhatsAppQR(userId: string): string | null {
+    return sessions.get(userId)?.qrImage ?? null;
+}
+
+export function getWhatsAppQRValue(userId: string): string | null {
+    return sessions.get(userId)?.currentQr ?? null;
+}
+
+export function getWhatsAppProfileName(userId: string): string | null {
+    const name = sessions.get(userId)?.sock?.user?.name?.trim();
+    return name ? name.slice(0, 100) : null;
+}
+
+export function getWhatsAppConnectionMethod(
+    userId: string,
+): ConnectionMethod {
+    return sessions.get(userId)?.method ?? "qr";
+}
+
+export function getWhatsAppPairingCode(
+    userId: string,
+): { code: string; expiresAt: string } | null {
+    const runtime = sessions.get(userId);
+    if (!runtime?.pairingCode || !runtime.pairingExpiresAt) {
+        return null;
+    }
+    if (Date.now() > runtime.pairingExpiresAt) {
+        clearPairing(userId);
+        return null;
+    }
+    return {
+        code: runtime.pairingCode,
+        expiresAt: new Date(runtime.pairingExpiresAt).toISOString(),
+    };
+}
+
+function clearPairing(userId: string): void {
+    const runtime = sessions.get(userId);
+    if (!runtime) {
+        return;
+    }
+    runtime.pairingCode = undefined;
+    runtime.pairingExpiresAt = undefined;
+}
+
+export function formatPairingCode(code: string): string {
+    return code.replace(/(.{4})(?=.)/g, "$1-");
+}
+
+async function issuePairingCode(
+    userId: string,
+    sock: WASocket,
+): Promise<void> {
+    const runtime = getSessionRuntime(userId);
+    const phone = runtime.pairingPhone;
+    if (!phone) {
+        return;
+    }
+    const code = await sock.requestPairingCode(phone);
+    runtime.pairingCode = formatPairingCode(code);
+    runtime.pairingExpiresAt = Date.now() + PAIRING_CODE_TTL_MS;
+    await updateWhatsAppSessionStatus(userId, "waiting_qr");
+}
+
+async function downloadProfilePicture(
+    userId: string,
+    sock: WASocket,
+): Promise<ProfilePicture | null> {
+    const phoneNumber = getWhatsAppPhoneNumber(userId);
+    if (!phoneNumber) {
+        return null;
+    }
+    try {
+        const url = await sock.profilePictureUrl(
+            `${phoneNumber}@s.whatsapp.net`,
+            "image",
+            PROFILE_PICTURE_TIMEOUT_MS,
+        );
+        return { url, directPath: "" };
+    } catch {
+        return null;
+    }
+}
+
+async function loadProfilePicture(
+    userId: string,
+): Promise<ProfilePicture | null> {
+    const runtime = getSessionRuntime(userId);
+    const cached = runtime.profilePicture;
+    if (
+        cached &&
+        Date.now() - cached.fetchedAt < PROFILE_PICTURE_TTL_MS
+    ) {
+        return cached.picture;
+    }
+    if (runtime.profilePictureLoading) {
+        return runtime.profilePictureLoading;
+    }
+    const sock = runtime.sock;
+    if (!sock) {
+        return null;
+    }
+    const loading = (async () => {
+        const picture = await downloadProfilePicture(userId, sock);
+        runtime.profilePicture = { picture, fetchedAt: Date.now() };
+        runtime.profilePictureLoading = undefined;
+        return picture;
+    })();
+    runtime.profilePictureLoading = loading;
+    return loading;
+}
+
+export async function getWhatsAppProfilePicture(
+    userId: string,
+): Promise<ProfilePicture | null> {
+    return loadProfilePicture(userId);
 }
 
 // SINCRONIZAÇÃO DE GRUPOS
@@ -151,7 +306,9 @@ export async function stopWhatsApp(userId: string): Promise<void> {
     runtime.connectedAt = undefined;
     runtime.currentQr = undefined;
     runtime.qrGeneratedAt = undefined;
+    runtime.qrImage = undefined;
     runtime.reconnectAttempts = 0;
+    clearPairing(userId);
     try {
         if (sock) {
             sock.ev.removeAllListeners("connection.update");
@@ -176,7 +333,16 @@ export async function stopWhatsApp(userId: string): Promise<void> {
 }
 
 // CONECTAR AO WHATSAPP
-export async function connectWhatsApp(userId: string): Promise<void> {
+export async function connectWhatsApp(
+    userId: string,
+    options: ConnectOptions = {},
+): Promise<void> {
+    const method: ConnectionMethod = options.method ?? "qr";
+    if (method === "code" && !options.phoneNumber) {
+        throw new Error(
+            "Número de telefone é obrigatório para conectar com código.",
+        );
+    }
     const runtime = getSessionRuntime(userId);
     if (runtime.connecting || runtime.sock) {
         return;
@@ -184,8 +350,22 @@ export async function connectWhatsApp(userId: string): Promise<void> {
     runtime.connecting = true;
     runtime.manualDisconnect = false;
     runtime.reconnectAttempts = 0;
+    if (method === "code") {
+        runtime.method = "code";
+        runtime.pairingPhone = options.phoneNumber;
+    } else {
+        runtime.method = "qr";
+        runtime.pairingPhone = undefined;
+        runtime.pairingCode = undefined;
+        runtime.pairingExpiresAt = undefined;
+    }
 
     await getOrCreateWhatsAppSession(userId);
+    try {
+        await updateWhatsAppSessionStatus(userId, "requesting");
+    } catch (error) {
+        logger.warn({ error, userId }, "Erro ao atualizar status da sessão");
+    }
     try {
         const { state, saveCreds } = await useNeonAuthState(userId);
         const { version } = await fetchLatestBaileysVersion();
@@ -215,25 +395,39 @@ export async function connectWhatsApp(userId: string): Promise<void> {
                 isNewLogin: update.isNewLogin,
             });
             if (qr) {
-                runtime.currentQr = qr;
-                runtime.qrGeneratedAt = Date.now();
-                qrcode.generate(qr, { small: true });
-                try {
-                    await updateWhatsAppSessionStatus(userId, "waiting_qr");
-                } catch (error) {
-                    logger.warn(
-                        { error, userId },
-                        "Erro ao atualizar status da sessão",
-                    );
+                if (method === "code" && !sock.authState.creds.registered) {
+                    try {
+                        await issuePairingCode(userId, sock);
+                    } catch (error) {
+                        logger.warn(
+                            { error, userId },
+                            "Erro ao gerar código de pareamento",
+                        );
+                    }
+                } else {
+                    runtime.currentQr = qr;
+                    runtime.qrGeneratedAt = Date.now();
+                    runtime.qrImage = await QRCode.toDataURL(qr);
+                    qrcode.generate(qr, { small: true });
+                    try {
+                        await updateWhatsAppSessionStatus(userId, "waiting_qr");
+                    } catch (error) {
+                        logger.warn(
+                            { error, userId },
+                            "Erro ao atualizar status da sessão",
+                        );
+                    }
                 }
             }
             if (connection === "open") {
                 runtime.currentQr = undefined;
                 runtime.qrGeneratedAt = undefined;
+                runtime.qrImage = undefined;
                 runtime.reconnectAttempts = 0;
                 runtime.profilePicture = undefined;
                 runtime.manualDisconnect = false;
                 runtime.connectedAt = Date.now();
+                clearPairing(userId);
                 try {
                     await updateBotStatus(userId, "online");
                 } catch (error) {
@@ -271,8 +465,10 @@ export async function connectWhatsApp(userId: string): Promise<void> {
                 if (runtime.sock === sock) {
                     runtime.sock = undefined;
                     runtime.connectedAt = undefined;
+                    runtime.qrImage = undefined;
                 }
                 if (runtime.manualDisconnect) {
+                    clearPairing(userId);
                     try {
                         await updateBotStatus(userId, "offline");
                     } catch (error) {
@@ -292,6 +488,7 @@ export async function connectWhatsApp(userId: string): Promise<void> {
                     );
                 }
                 if (!shouldReconnect) {
+                    clearPairing(userId);
                     try {
                         await deleteWhatsAppAuthState(userId);
                     } catch (error) {
@@ -399,6 +596,14 @@ export async function connectWhatsApp(userId: string): Promise<void> {
             }
         });
     } catch (error) {
+        try {
+            await updateWhatsAppSessionStatus(userId, "error");
+        } catch (statusError) {
+            logger.warn(
+                { error: statusError, userId },
+                "Erro ao atualizar status da sessão",
+            );
+        }
         logger.error(
             { error, userId },
             "Erro ao iniciar conexão com o WhatsApp",
