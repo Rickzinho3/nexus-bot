@@ -4,26 +4,15 @@
 
 | Nível | Quem pode executar |
 | --- | --- |
-| `owner` | Só o dono do bot (número em `ADMIN_NUMBER` / `ADMIN_NUMBERS`). |
-| `admin` | Admin do grupo ou o dono. |
+| `admin` | Admin (`admin`) ou criador (`superadmin`) do grupo. O número do bot também conta como admin. |
 | `public` | Qualquer participante (ou comandos sem `permission`). |
 
-## Configuração
-
-No `.env` do servidor:
-
-```env
-ADMIN_NUMBER=5511999999999
-# Vários números:
-# ADMIN_NUMBERS=5511999999999,5511888888888
-```
-
-Só o número em `ADMIN_NUMBER` vale como dono. O número do bot **não** conta como dono. Se `ADMIN_NUMBER` não estiver configurado, ninguém é reconhecido como dono.
+Não existe mais validação de dono do bot: não há nível `owner`, nem variável `ADMIN_NUMBER`. Os comandos de administração (`.ban`, `.warn`, `.unwarn`, `.warnings`, `.group`, `.members`, `.users`, `.tagall`, `.mute`, `.promote`, `.demote`) exigem apenas ser admin ou criador do grupo.
 
 ## Como testar
 
 ```bash
-pnpm test
+npm test
 ```
 
-E, num grupo de testes: `.owner` do seu número confirma; `.owner` de outro número é negado; `.tagall` de um admin do grupo executa; `.ban` de um admin (que não é dono) é negado.
+E, num grupo de testes: `.tagall` de um admin do grupo executa; `.ban` de um membro comum é negado; `.menu admin` de um admin mostra a categoria, de um membro comum é negado.
