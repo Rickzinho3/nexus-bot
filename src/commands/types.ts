@@ -1,6 +1,6 @@
 import type { WAMessage, WASocket } from "@whiskeysockets/baileys";
 
-export type CommandPermission = "public" | "owner";
+export type CommandPermission = "public" | "owner" | "admin";
 
 export interface CommandContext {
     sock: WASocket;
