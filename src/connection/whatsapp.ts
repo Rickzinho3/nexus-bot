@@ -20,7 +20,7 @@ import {
     updateWhatsAppPhoneNumber,
     deleteWhatsAppAuthState,
 } from "../database/whatsapp-sessions.js";
-import { isGroupJid } from "../utils/group.js";
+import { useNeonAuthState } from "./neon-auth-state.js";
 
 // CONFIGURAÇÃO DO LOGGER
 export const logger = pino({ level: "silent" });
@@ -51,7 +51,6 @@ function delay(ms: number): Promise<void> {
 }
 
 // LIMPA O QR APÓS EXPIRAR
-
 export function getSessionRuntime(userId: string): SessionRuntime {
     let runtime = sessions.get(userId);
     if (!runtime) {
@@ -101,7 +100,6 @@ export function getWhatsAppPhoneNumber(userId: string): string | undefined {
 }
 
 // INSTANTE DA CONEXÃO
-
 /**
  * Instante (ms) em que a conexão atual do WhatsApp foi estabelecida,
  * ou null quando não há conexão ativa. Usado pelos comandos de ping
@@ -111,8 +109,36 @@ export function getWhatsAppConnectedAt(userId: string): number | null {
     return sessions.get(userId)?.connectedAt ?? null;
 }
 
-// DESCONECTAR SESSÃO
+// SINCRONIZAÇÃO DE GRUPOS
+/**
+ * Busca os grupos em que o bot participa e sincroniza com o banco,
+ * com até 3 tentativas em caso de falha transitória.
+ */
+async function syncGroupsWithRetry(
+    userId: string,
+    sock: WASocket,
+): Promise<void> {
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+            const groups = await sock.groupFetchAllParticipating();
+            await syncWhatsAppGroups(userId, Object.values(groups));
+            return;
+        } catch (error) {
+            lastError = error;
+            logger.warn(
+                { error, userId, attempt },
+                "Falha ao sincronizar grupos do WhatsApp",
+            );
+            if (attempt < 3) {
+                await delay(1000);
+            }
+        }
+    }
+    throw lastError;
+}
 
+// DESCONECTAR SESSÃO
 export async function stopWhatsApp(userId: string): Promise<void> {
     const runtime = sessions.get(userId);
     if (!runtime) {
@@ -150,7 +176,6 @@ export async function stopWhatsApp(userId: string): Promise<void> {
 }
 
 // CONECTAR AO WHATSAPP
-
 export async function connectWhatsApp(userId: string): Promise<void> {
     const runtime = getSessionRuntime(userId);
     if (runtime.connecting || runtime.sock) {
@@ -160,13 +185,9 @@ export async function connectWhatsApp(userId: string): Promise<void> {
     runtime.manualDisconnect = false;
     runtime.reconnectAttempts = 0;
 
-    const session = await getOrCreateWhatsAppSession(userId);
-
+    await getOrCreateWhatsAppSession(userId);
     try {
-        const { state, saveCreds } = await useAuthStateFromDatabase(
-            userId,
-            session,
-        );
+        const { state, saveCreds } = await useNeonAuthState(userId);
         const { version } = await fetchLatestBaileysVersion();
         const sock = makeWASocket({
             version,
@@ -179,7 +200,6 @@ export async function connectWhatsApp(userId: string): Promise<void> {
             shouldSyncHistoryMessage: () => false,
             getMessage: async () => undefined,
         });
-
         runtime.sock = sock;
 
         sock.ev.on("creds.update", saveCreds);
@@ -187,20 +207,19 @@ export async function connectWhatsApp(userId: string): Promise<void> {
         sock.ev.on("connection.update", async (update) => {
             const { connection, lastDisconnect, qr } = update;
             console.log("[CONNECTION DEBUG]", {
-            userId,
-            connection,
-            hasQr: !!qr,
-            receivedPendingNotifications:
-                update.receivedPendingNotifications,
+                userId,
+                connection,
+                hasQr: !!qr,
+                receivedPendingNotifications:
+                    update.receivedPendingNotifications,
                 isNewLogin: update.isNewLogin,
             });
-
             if (qr) {
                 runtime.currentQr = qr;
                 runtime.qrGeneratedAt = Date.now();
                 qrcode.generate(qr, { small: true });
                 try {
-                    await updateWhatsAppSessionStatus(userId, "qr_pending");
+                    await updateWhatsAppSessionStatus(userId, "waiting_qr");
                 } catch (error) {
                     logger.warn(
                         { error, userId },
@@ -208,7 +227,6 @@ export async function connectWhatsApp(userId: string): Promise<void> {
                     );
                 }
             }
-
             if (connection === "open") {
                 runtime.currentQr = undefined;
                 runtime.qrGeneratedAt = undefined;
@@ -216,7 +234,6 @@ export async function connectWhatsApp(userId: string): Promise<void> {
                 runtime.profilePicture = undefined;
                 runtime.manualDisconnect = false;
                 runtime.connectedAt = Date.now();
-
                 try {
                     await updateBotStatus(userId, "online");
                 } catch (error) {
@@ -225,7 +242,6 @@ export async function connectWhatsApp(userId: string): Promise<void> {
                         "Erro ao atualizar status do bot",
                     );
                 }
-
                 try {
                     const phoneNumber = getWhatsAppPhoneNumber(userId);
                     if (phoneNumber) {
@@ -238,9 +254,8 @@ export async function connectWhatsApp(userId: string): Promise<void> {
                         "Erro ao atualizar sessão do WhatsApp",
                     );
                 }
-
                 try {
-                    await syncWhatsAppGroups(userId, sock);
+                    await syncGroupsWithRetry(userId, sock);
                 } catch (error) {
                     logger.warn(
                         { error, userId },
@@ -248,18 +263,15 @@ export async function connectWhatsApp(userId: string): Promise<void> {
                     );
                 }
             }
-
             if (connection === "close") {
                 const error = lastDisconnect?.error as Boom | undefined;
                 const statusCode = error?.output?.statusCode;
                 const shouldReconnect =
                     statusCode !== DisconnectReason.loggedOut;
-
                 if (runtime.sock === sock) {
                     runtime.sock = undefined;
                     runtime.connectedAt = undefined;
                 }
-
                 if (runtime.manualDisconnect) {
                     try {
                         await updateBotStatus(userId, "offline");
@@ -271,7 +283,6 @@ export async function connectWhatsApp(userId: string): Promise<void> {
                     }
                     return;
                 }
-
                 try {
                     await updateBotStatus(userId, "offline");
                 } catch (error) {
@@ -280,7 +291,6 @@ export async function connectWhatsApp(userId: string): Promise<void> {
                         "Erro ao atualizar status do bot",
                     );
                 }
-
                 if (!shouldReconnect) {
                     try {
                         await deleteWhatsAppAuthState(userId);
@@ -303,7 +313,6 @@ export async function connectWhatsApp(userId: string): Promise<void> {
                     }
                     return;
                 }
-
                 if (
                     typeof runtime.reconnectAttempts === "number" &&
                     runtime.reconnectAttempts >= MAX_RECONNECT_ATTEMPTS
@@ -314,7 +323,6 @@ export async function connectWhatsApp(userId: string): Promise<void> {
                     );
                     return;
                 }
-
                 runtime.reconnectAttempts =
                     (runtime.reconnectAttempts ?? 0) + 1;
                 const reconnectDelay = Math.min(
@@ -340,26 +348,27 @@ export async function connectWhatsApp(userId: string): Promise<void> {
         });
 
         sock.ev.on("group-participants.update", async (update) => {
-            if (update.action === "add") {
-                for (const participant of update.participants) {
-                    if (isGroupJid(participant)) {
-                        continue;
-                    }
-                    await handleWelcome(sock, update.id, participant);
-                }
-            } else if (update.action === "remove") {
-                for (const participant of update.participants) {
-                    if (isGroupJid(participant)) {
-                        continue;
-                    }
-                    await handleGoodbye(sock, update.id, participant);
-                }
+            try {
+                await handleWelcome(sock, userId, update);
+            } catch (error) {
+                logger.warn(
+                    { error, userId },
+                    "Erro ao processar boas-vindas",
+                );
+            }
+            try {
+                await handleGoodbye(sock, userId, update);
+            } catch (error) {
+                logger.warn(
+                    { error, userId },
+                    "Erro ao processar despedida",
+                );
             }
         });
 
         sock.ev.on("groups.upsert", async (groups) => {
             try {
-                await syncWhatsAppGroups(userId, sock);
+                await syncGroupsWithRetry(userId, sock);
             } catch (error) {
                 logger.warn(
                     { error, userId },
@@ -370,7 +379,7 @@ export async function connectWhatsApp(userId: string): Promise<void> {
 
         sock.ev.on("groups.update", async () => {
             try {
-                await syncWhatsAppGroups(userId, sock);
+                await syncGroupsWithRetry(userId, sock);
             } catch (error) {
                 logger.warn(
                     { error, userId },
@@ -379,9 +388,9 @@ export async function connectWhatsApp(userId: string): Promise<void> {
             }
         });
 
-        sock.ev.on("groups.participants.update", async () => {
+        sock.ev.on("group-participants.update", async () => {
             try {
-                await syncWhatsAppGroups(userId, sock);
+                await syncGroupsWithRetry(userId, sock);
             } catch (error) {
                 logger.warn(
                     { error, userId },
