@@ -10,7 +10,8 @@
     "start": "tsx src/index.ts",
     "build": "tsc",
     "check": "tsc --noEmit",
-    "postinstall": "patch-package"
+    "postinstall": "patch-package",
+    "test": "vitest run"
   },
   "keywords": [],
   "author": "",
@@ -35,7 +36,8 @@
     "@types/qrcode": "^1.5.6",
     "@types/qrcode-terminal": "^0.12.2",
     "patch-package": "^8.0.1",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vitest": "^3.0.0"
   },
   "overrides": {
     "whatsapp-rust-bridge": "0.5.5"
