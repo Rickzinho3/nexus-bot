@@ -6,6 +6,31 @@ import { getBotStatusDetails } from "../../database/status.js";
 import { countGroups } from "../../database/groups.js";
 import { getWhatsAppConnectedAt } from "../../connection/whatsapp.js";
 import { formatDuration } from "../../utils/duration.js";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+
+
+function getBotVersion(): string {
+    try {
+        const packageJsonPath = join(
+            dirname(fileURLToPath(import.meta.url)),
+            "..",
+            "..",
+            "..",
+            "package.json",
+        );
+        const packageJson = JSON.parse(
+            readFileSync(packageJsonPath, "utf-8"),
+        ) as { version?: unknown };
+        return typeof packageJson.version === "string" &&
+            packageJson.version.length > 0
+            ? packageJson.version
+            : "1.0.0";
+    } catch {
+        return "1.0.0";
+    }
+}
 
 
 const categories = {
@@ -40,7 +65,7 @@ function normalize(value: string): string {
     const normalized = value
         .toLowerCase()
         .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "");
+                .replace([\u0300-\u036f]/g, "");
     if (normalized === "utility") return "utilidades";
     if (normalized === "ai") return "ia";
     return normalized;
@@ -96,7 +121,7 @@ export const menu: Command = {
                 "ℹ️ *SOBRE O BOT*",
                 "",
                 "🤖 *Nome:* Nexus Bot",
-                "📌 *Versão:* 1.0.0",
+                `📌 *Versão:* ${getBotVersion()}`,
                 `🔤 *Prefixo em uso:* ${prefix}`,
                 `📶 *Status da conexão:* ${online ? "on-line 🟢" : "off-line 🔴"}`,
                 durationLine,
