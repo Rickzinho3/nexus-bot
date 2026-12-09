@@ -51,10 +51,10 @@ export async function getSessionStatus(
     const session = await getWhatsAppSession(userId);
     const livePhone = getWhatsAppPhoneNumber(userId);
     const storedPhone = toInternationalPhone(session?.phone_number);
-    const phoneNumber = livePhone ?? storedPhone;
+    const phoneNumber = toInternationalPhone(livePhone) ?? storedPhone;
 
-    if (livePhone && livePhone !== session?.phone_number) {
-        await updateWhatsAppPhoneNumber(userId, livePhone);
+    if (livePhone && phoneNumber !== storedPhone) {
+        await updateWhatsAppPhoneNumber(userId, phoneNumber);
     }
 
     const method = getWhatsAppConnectionMethod(userId);
