@@ -104,13 +104,18 @@ export async function updateWhatsAppSessionStatus(
 }
 
 /**
- * Atualiza o número de telefone associado à sessão.
+ * Atualiza o número de telefone associado à sessão, sempre no formato internacional.
+ * O valor é normalizado antes de gravar.
  */
 export async function updateWhatsAppPhoneNumber(
     userId: string,
     phoneNumber: string | null
 ): Promise<void> {
     validateUserId(userId);
+
+    // Normaliza para o formato internacional; null continua null.
+    const digits = phoneNumber?.replace(/[^0-9]/g, "") ?? "";
+    const normalizedPhoneNumber = phoneNumber === null ? null : /^[1-9][0-9]{7,14}$/.test(digits) ? "+" + digits : phoneNumber;
 
     const session = await getOrCreateWhatsAppSession(userId);
 
@@ -122,7 +127,7 @@ export async function updateWhatsAppPhoneNumber(
             updated_at = NOW()
         WHERE id = $1
         `,
-        [session.id, phoneNumber]
+        [session.id, normalizedPhoneNumber]
     );
 }
 
