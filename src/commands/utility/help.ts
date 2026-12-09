@@ -120,7 +120,7 @@ export const menu: Command = {
             const lines = [
                 "ℹ️ *SOBRE O BOT*",
                 "",
-                `🤖 *Nome:* ${getBotName(userId)}`,
+                `🤖 *Nome:* ${await getBotName(userId)}`,
                 `📌 *Versão:* ${getBotVersion()}`,
                 `🔤 *Prefixo em uso:* ${prefix}`,
                 `📶 *Status da conexão:* ${online ? "on-line 🟢" : "off-line 🔴"}`,
