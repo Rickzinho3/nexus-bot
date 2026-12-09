@@ -21,7 +21,6 @@ import {
     deleteWhatsAppAuthState,
 } from "../database/whatsapp-sessions.js";
 import { useNeonAuthState } from "./neon-auth-state.js";
-import { normalizePhoneNumberForPairing } from "../utils/phone.js";
 
 // CONFIGURAÇÃO DO LOGGER
 export const logger = pino({ level: "silent" });
@@ -363,6 +362,7 @@ export async function connectWhatsApp(
         runtime.pairingCode = undefined;
         runtime.pairingExpiresAt = undefined;
     }
+    
     await getOrCreateWhatsAppSession(userId);
     try {
         await updateWhatsAppSessionStatus(userId, "requesting");
@@ -384,7 +384,9 @@ export async function connectWhatsApp(
             getMessage: async () => undefined,
         });
         runtime.sock = sock;
+        
         sock.ev.on("creds.update", saveCreds);
+        
         sock.ev.on("connection.update", async (update) => {
             const { connection, lastDisconnect, qr } = update;
             console.log("[CONNECTION DEBUG]", {
@@ -534,6 +536,7 @@ export async function connectWhatsApp(
                 }
             }
         });
+        
         sock.ev.on("messages.upsert", async ({ messages }) => {
             for (const message of messages) {
                 await handleMessages(
@@ -543,6 +546,7 @@ export async function connectWhatsApp(
                 );
             }
         });
+        
         sock.ev.on("group-participants.update", async (update) => {
             try {
                 await handleWelcome(sock, userId, update);
@@ -561,6 +565,7 @@ export async function connectWhatsApp(
                 );
             }
         });
+        
         sock.ev.on("groups.upsert", async (groups) => {
             try {
                 await syncGroupsWithRetry(userId, sock);
@@ -571,6 +576,7 @@ export async function connectWhatsApp(
                 );
             }
         });
+        
         sock.ev.on("groups.update", async () => {
             try {
                 await syncGroupsWithRetry(userId, sock);
@@ -581,6 +587,7 @@ export async function connectWhatsApp(
                 );
             }
         });
+        
         sock.ev.on("group-participants.update", async () => {
             try {
                 await syncGroupsWithRetry(userId, sock);
