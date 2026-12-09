@@ -107,7 +107,7 @@ export const menu: Command = {
                 countGroups(userId),
             ]);
 
-            const botName = await getBotName(userId);
+            const botName = await getBotName(userId) ?? "Não encontrado";
 
             const online = statusDetails?.status === "online";
             const connectedAt = getWhatsAppConnectedAt(userId);

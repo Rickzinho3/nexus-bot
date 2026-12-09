@@ -90,7 +90,7 @@ export async function getBotName(userId: string): Promise<string | undefined> {
             bot_name: string
         }>(
             `SELECT bot_name
-            FROM global_setings
+            FROM global_settings
             WHERE user_id = $1
             LIMIT 1`,
             [userId],
