@@ -65,7 +65,7 @@ function normalize(value: string): string {
     const normalized = value
         .toLowerCase()
         .normalize("NFD")
-                .replace([\u0300-\u036f]/g, "");
+        .replace(/[\u0300-\u036f]/g, "");
     if (normalized === "utility") return "utilidades";
     if (normalized === "ai") return "ia";
     return normalized;
