@@ -107,6 +107,8 @@ export const menu: Command = {
                 countGroups(userId),
             ]);
 
+            const botName = await getBotName(userId);
+
             const online = statusDetails?.status === "online";
             const connectedAt = getWhatsAppConnectedAt(userId);
             const uptimeMs =
@@ -120,7 +122,7 @@ export const menu: Command = {
             const lines = [
                 "ℹ️ *SOBRE O BOT*",
                 "",
-                `🤖 *Nome:* ${await getBotName(userId)}`,
+                `🤖 *Nome:* ${botName}`,
                 `📌 *Versão:* ${getBotVersion()}`,
                 `🔤 *Prefixo em uso:* ${prefix}`,
                 `📶 *Status da conexão:* ${online ? "on-line 🟢" : "off-line 🔴"}`,
