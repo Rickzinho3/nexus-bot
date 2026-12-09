@@ -7,6 +7,7 @@ import { countGroups } from "../../database/groups.js";
 import { getWhatsAppConnectedAt } from "../../connection/whatsapp.js";
 import { formatDuration } from "../../utils/duration.js";
 
+
 const categories = {
     figurinhas: {
         title: "🖼️ Figurinhas",
@@ -34,12 +35,17 @@ const categories = {
     },
 };
 
+
 function normalize(value: string): string {
-    return value
+    const normalized = value
         .toLowerCase()
         .normalize("NFD")
         .replace(/[\u0300-\u036f]/g, "");
+    if (normalized === "utility") return "utilidades";
+    if (normalized === "ai") return "ia";
+    return normalized;
 }
+
 
 function matchesCategory(
     command: Command,
@@ -49,15 +55,25 @@ function matchesCategory(
     return values.includes(normalize(command.category));
 }
 
+
 export const menu: Command = {
     name: "menu",
     description: "Exibe o menu de comandos.",
     category: "utility",
     aliases: ["help", "ajuda"],
     async execute({ userId, jid, args, reply, message, sock }) {
-        const prefix = await getCommandPrefix(userId);
+        const allCommands = getAllCommands();
 
-        const requestedCategory = args[0]?.toLowerCase() || null;
+        let groupAdmin = false;
+        try {
+            const meta = await sock.groupMetadata(jid);
+            groupAdmin = isGroupAdmin(message, sock, meta.participants);
+        } catch {
+            groupAdmin = false;
+        }
+
+        const prefix = await getCommandPrefix(userId);
+        const requestedCategory = normalize(args[0] ?? "") || null;
 
         // Menu de informações
         if (requestedCategory === "info") {
@@ -65,6 +81,7 @@ export const menu: Command = {
                 getBotStatusDetails(userId),
                 countGroups(userId),
             ]);
+
             const online = statusDetails?.status === "online";
             const connectedAt = getWhatsAppConnectedAt(userId);
             const uptimeMs =
@@ -73,9 +90,8 @@ export const menu: Command = {
                     : process.uptime() * 1000;
             const durationLine = online
                 ? `⏱️ *On-line há:* ${formatDuration(uptimeMs)}`
-                : statusDetails?.last_seen
-                  ? `⏱️ *Off-line há:* ${formatDuration(Date.now() - new Date(statusDetails.last_seen).getTime())}`
-                  : null;
+                : `⏱️ *Off-line há:* ${formatDuration(uptimeMs)}`;
+
             const lines = [
                 "ℹ️ *SOBRE O BOT*",
                 "",
@@ -83,90 +99,86 @@ export const menu: Command = {
                 "📌 *Versão:* 1.0.0",
                 `🔤 *Prefixo em uso:* ${prefix}`,
                 `📶 *Status da conexão:* ${online ? "on-line 🟢" : "off-line 🔴"}`,
-            ];
-            if (durationLine) {
-                lines.push(durationLine);
-            }
-            lines.push(
+                durationLine,
                 `👥 *Grupos atendidos:* ${groupCount}`,
                 "",
                 "⚙️ O gerenciamento completo é feito no painel: https://nexus-bot-central.vercel.app",
                 "",
                 `📖 Use *${prefix}menu* para consultar os comandos disponíveis.`,
-            );
+            ];
             await reply(lines.join("\n"));
 
             return;
         }
 
-        const matchedCategory =
-            requestedCategory && requestedCategory in categories
-                ? (requestedCategory as keyof typeof categories)
-                : null;
+        // Menu principal
+        if (!requestedCategory) {
+            const lines = [
+                "🗿 *NEXUS BOT*",
+                "",
+                "*Os mais usados* 👇",
+                `🖼️ *${prefix}sticker | ${prefix}s* - Na legenda de uma foto e vira *figurinha*`,
+                `🎵 *${prefix}sticker | ${prefix}s* num vídeo - Cria uma *figurinha com áudio*`,
+                // "🎮 *.forca* - Jogo da forca no grupo",
+                "",
+                "*Categorias*",
+                "🖼️ *Menu figurinhas*",
+                "🎉 *Menu brincadeiras*",
+                "🎮 *Menu jogos*",
+                "🤖 *Menu IA*",
+                "🧰 *Menu utilidades*",
+            ];
 
-        if (requestedCategory && !matchedCategory) {
+            if (groupAdmin) {
+                lines.push("🛡️ *Menu admin*");
+            }
+
+            lines.push(
+                "ℹ️ *Menu info*",
+                "",
+                `Use *${prefix}menu <categoria>* para acessar.`,
+            );
+
+            await reply(lines.join("\n"));
+
+            return;
+        }
+
+        // Menu de categoria
+        const category =
+            categories[requestedCategory as keyof typeof categories];
+
+        if (!category) {
             await reply(
-                `⚠️ Categoria inválida.\nUse *${prefix}menu* para consultar as categorias disponíveis.`,
+                "❌ Categoria não encontrada.\n\nUse *.menu* para consultar as categorias disponíveis.",
             );
             return;
         }
 
-        const commands = getAllCommands().filter(
-            (command) => !matchedCategory || matchesCategory(command, matchedCategory),
-        );
-
-        const inGroup = jid.endsWith("@g.us");
-        let senderIsGroupAdmin = false;
-        if (inGroup && sock) {
-            try {
-                const groupMetadata = await sock.groupMetadata(jid);
-                senderIsGroupAdmin = isGroupAdmin(
-                    message,
-                    sock,
-                    groupMetadata.participants,
-                );
-            } catch {
-                senderIsGroupAdmin = false;
-            }
+        // Restringir categoria administrativa
+        if (requestedCategory === "admin" && !groupAdmin) {
+            await reply("❌ Você não tem permissão para acessar essa categoria.");
+            return;
         }
-        const showAdminCommands = !inGroup || senderIsGroupAdmin;
 
-        const visibleCommands = commands.filter(
-            (command) => command.permission !== "admin" || showAdminCommands,
+        // Buscar comandos da categoria
+        const categoryCommands = allCommands.filter((command) =>
+            matchesCategory(
+                command,
+                requestedCategory as keyof typeof categories,
+            ),
         );
 
-        const sections = Object.entries(categories)
-            .map(([key, category]) => ({
-                key: key as keyof typeof categories,
-                category,
-                commands: visibleCommands.filter((command) =>
-                    matchesCategory(command, key as keyof typeof categories),
-                ),
-            }))
-            .filter(
-                (section) =>
-                    section.commands.length > 0 &&
-                    (!matchedCategory || section.key === matchedCategory),
-            );
+        const lines = [category.title, ""];
 
-        const lines = ["📋 *MENU DE COMANDOS*", ""];
-
-        for (const section of sections) {
-            lines.push(`*${section.category.title}*`);
-            for (const command of section.commands) {
+        if (categoryCommands.length === 0) {
+            lines.push("Ainda não há comandos nesta categoria.");
+        } else {
+            for (const command of categoryCommands) {
                 lines.push(
                     `*${prefix}${command.usage ?? command.name}* — ${command.description}`,
                 );
             }
-            lines.push("");
-        }
-
-        if (!matchedCategory) {
-            lines.push(
-                "━━━━━━━━━━━━━━━━━━━━",
-                `ℹ️ Use *${prefix}menu <categoria>* para ver uma categoria: figurinhas, brincadeiras, jogos, ia, utilidades, admin.`,
-                `ℹ️ Use *${prefix}menu info* para informações sobre o bot.`,
-            );
         }
 
         await reply(lines.join("\n"));
