@@ -87,7 +87,7 @@ export async function getBotName(userId: string): Promise<string | undefined> {
 
     try {
         const result = await pool.query<{
-            botName: string
+            bot_name: string
         }>(
             `SELECT bot_name
             FROM global_setings
@@ -96,7 +96,7 @@ export async function getBotName(userId: string): Promise<string | undefined> {
             [userId],
         )
 
-        const botName = result.rows[0].botName;
+        const botName = result.rows[0]?.bot_name;
 
         return botName
     } catch (error) {
