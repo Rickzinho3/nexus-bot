@@ -79,3 +79,27 @@ export async function getBotPersonality(userId: string): Promise<string | undefi
         console.error(`[SETTINGS] Erro ao buscar personalidade do bot do usuário -> (${userId}):`, error);
     }
 }
+
+export async function getBotName(userId: string): Promise<string | undefined> {
+    if (!userId?.trim()) {
+        throw new Error("[SETTINGS] userId inválido.");
+    }
+
+    try {
+        const result = await pool.query<{
+            botName: string
+        }>(
+            `SELECT bot_name
+            FROM global_setings
+            WHERE user_id = $1
+            LIMIT 1`,
+            [userId],
+        )
+
+        const botName = result.rows[0].botName;
+
+        return botName
+    } catch (error) {
+        console.log("[SETTINGS] Erro ao buscar nome do bot");
+    }
+}

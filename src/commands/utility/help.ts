@@ -1,7 +1,7 @@
 import type { Command } from "../types.js";
 import { getAllCommands } from "../index.js";
 import { isGroupAdmin } from "../../handlers/permissions.js";
-import { getCommandPrefix } from "../../database/settings.js";
+import { getBotName, getCommandPrefix } from "../../database/settings.js";
 import { getBotStatusDetails } from "../../database/status.js";
 import { countGroups } from "../../database/groups.js";
 import { getWhatsAppConnectedAt } from "../../connection/whatsapp.js";
@@ -120,7 +120,7 @@ export const menu: Command = {
             const lines = [
                 "ℹ️ *SOBRE O BOT*",
                 "",
-                "🤖 *Nome:* Nexus Bot",
+                `🤖 *Nome:* ${getBotName(userId)}`,
                 `📌 *Versão:* ${getBotVersion()}`,
                 `🔤 *Prefixo em uso:* ${prefix}`,
                 `📶 *Status da conexão:* ${online ? "on-line 🟢" : "off-line 🔴"}`,
