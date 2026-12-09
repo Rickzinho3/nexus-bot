@@ -102,7 +102,7 @@ export const menu: Command = {
                 durationLine,
                 `👥 *Grupos atendidos:* ${groupCount}`,
                 "",
-                "⚙️ O gerenciamento completo é feito no painel: https://nexus-bot-central.vercel.app",
+                "⚙️ O gerenciamento completo é feito no painel: https://bot-orbit.vercel.app",
                 "",
                 `📖 Use *${prefix}menu* para consultar os comandos disponíveis.`,
             ];
