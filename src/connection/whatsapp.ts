@@ -204,7 +204,7 @@ async function issuePairingCode(
     if (!phone) {
         return;
     }
-    const code = await sock.requestPairingCode(phone);
+    const code = await sock.requestPairingCode(phone.replace(/\D/g, ""));
     runtime.pairingCode = formatPairingCode(code);
     runtime.pairingExpiresAt = Date.now() + PAIRING_CODE_TTL_MS;
     await updateWhatsAppSessionStatus(userId, "waiting_qr");
