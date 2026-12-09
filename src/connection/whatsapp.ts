@@ -354,6 +354,11 @@ export async function stopWhatsApp(userId: string): Promise<void> {
         logger.warn({ error, userId }, "Erro ao desconectar sessão");
     }
     try {
+        await updateWhatsAppSessionStatus(userId, "disconnected");
+    } catch (error) {
+        logger.warn({ error, userId }, "Erro ao atualizar status da sessão");
+    }
+    try {
         await updateBotStatus(userId, "offline");
     } catch (error) {
         logger.warn({ error, userId }, "Erro ao atualizar status do bot");
