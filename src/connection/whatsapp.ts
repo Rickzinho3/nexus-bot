@@ -53,8 +53,8 @@ const RECONNECT_BASE_DELAY = 1000;
 const MAX_RECONNECT_ATTEMPTS = 10;
 
 export interface ProfilePicture {
-    url: string;
-    directPath: string;
+    contentType: string;
+    data: string;
 }
 
 export type ConnectionMethod = "qr" | "code";
@@ -67,6 +67,14 @@ export interface ConnectOptions {
 const PAIRING_CODE_TTL_MS = 120_000;
 const PROFILE_PICTURE_TTL_MS = 60_000;
 const PROFILE_PICTURE_TIMEOUT_MS = 30_000;
+/** Tamanho máximo aceito para a foto de perfil (300 KB). */
+const PROFILE_PICTURE_MAX_BYTES = 300 * 1024;
+/** Tipos de imagem aceitos para a foto de perfil. */
+const PROFILE_PICTURE_CONTENT_TYPES = new Set([
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+]);
 
 function delay(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
@@ -227,7 +235,32 @@ async function downloadProfilePicture(
         if (!url) {
             return null;
         }
-        return { url, directPath: "" };
+        const response = await fetch(url, {
+            signal: AbortSignal.timeout(PROFILE_PICTURE_TIMEOUT_MS),
+        });
+        if (!response.ok) {
+            return null;
+        }
+        const contentLength = Number(response.headers.get("content-length"));
+        if (
+            Number.isFinite(contentLength) &&
+            contentLength > PROFILE_PICTURE_MAX_BYTES
+        ) {
+            return null;
+        }
+        const contentType = response.headers
+            .get("content-type")
+            ?.split(";")[0]
+            ?.trim()
+            .toLowerCase();
+        if (!contentType || !PROFILE_PICTURE_CONTENT_TYPES.has(contentType)) {
+            return null;
+        }
+        const buffer = Buffer.from(await response.arrayBuffer());
+        if (buffer.length === 0 || buffer.length > PROFILE_PICTURE_MAX_BYTES) {
+            return null;
+        }
+        return { contentType, data: buffer.toString("base64") };
     } catch {
         return null;
     }
