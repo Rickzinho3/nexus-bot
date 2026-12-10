@@ -15,13 +15,13 @@ export const donateCommand: Command = {
     description: "Gera um QR Code Pix para doar ao Orbit",
     usage: "donate <valor>",
     category: "utility",
-    async execute({ sock, jid, args, userId, reply }) {
+    async execute({ sock, jid, message, args, userId, reply }) {
         const amount = args[0] ? parseAmount(args[0]) : DEFAULT_DONATION;
 
         if (Number.isNaN(amount) || amount < MIN_DONATION || amount > MAX_DONATION) {
             const prefix = await getCommandPrefix(userId);
             await reply(
-                `Use ${prefix}donate <valor> — valor entre R$ 1,00 e R$ 100.000,00. Exemplo: ${prefix}donate 10`,
+                `Use ${prefix}donate <valor> — valor entre R$ 1,00 e R$ 100.000,00.`,
             );
             return;
         }
@@ -41,14 +41,16 @@ export const donateCommand: Command = {
         await sock.sendMessage(jid, {
             image: qrBuffer,
             caption:
-                `💜 *Doação de ${formattedAmount} para o Orbit*\n` +
-                "Escaneie o QR Code ou copie a chave clicando no botão abaixo.\n" +
+                `💜 *Doação de ${formattedAmount} para o Orbit*\n\n` +
+                "Escaneie o QR Code ou copie a chave clicando no botão abaixo.\n\n" +
                 "Ajude o Orbit a continuar crescendo!",
+        }, {
+            quoted: message
         });
 
         await sendCopyButtons(sock, jid, {
             text: "Código Pix copia e cola:",
-            buttons: [{ displayText: "Copiar código Pix 📋", copyCode: payload }],
+            buttons: [{ displayText: "Copiar código Pix", copyCode: payload }],
         });
     },
 };
