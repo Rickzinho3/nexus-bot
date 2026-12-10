@@ -1,6 +1,6 @@
 export const PIX_KEY = "3bc32f44-5632-4caf-ba79-113c7ccd0793";
-export const PIX_RECEIVER_NAME = "José Henrique Ferreira De Souza";
-export const PIX_RECEIVER_CITY = "Satubinha";
+export const PIX_RECEIVER_NAME = "JOSE HENRIQUE FERREIRA";
+export const PIX_RECEIVER_CITY = "SATUBINHA";
 export const DEFAULT_DONATION = 25;
 export const MIN_DONATION = 1;
 export const MAX_DONATION = 100000;
