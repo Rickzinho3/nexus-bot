@@ -1,7 +1,17 @@
 import { quickReplyButton, sendButtonsMessage } from "../../utils/buttons.ts/buttons.js";
-import { getFlag, getFlagsLength } from "../../utils/flags.js";
+import { gerarUnicosFisherYates } from "../../utils/fisherYates.js";
+import { getFlag, getFlagID, getFlagName, getFlagsLength } from "../../utils/flags.js";
 import randomNumber from "../../utils/randomNumber.js";
 import type { Command } from "../types.js";
+
+interface FlagGame {
+    jid: string;
+    correctCountryId: string;
+    options: [];
+    startedAt: number;
+    actve: boolean;
+    winner?: string;
+}
 
 const flag: Command = {
     name: "flag",
@@ -11,13 +21,16 @@ const flag: Command = {
     aliases: ["bandeira"],
 
     async execute({sock, jid, message}){
+        const options: number[] = gerarUnicosFisherYates(4, 0 , 3);
+
         await sendButtonsMessage(sock, jid, {
-            text: `A banderia é ${getFlag(randomNumber(0, getFlagsLength()))}.\n\nValendo 2 pontos, qual é esse país?`,
+            text: `A banderia é ${getFlag(options[0])}.\n\nValendo 2 pontos, qual é esse país?`,
             buttons: [
-                quickReplyButton("opc1", "Bandeira 1"), 
-                quickReplyButton("opc2", "Bandeira 2"), 
-                quickReplyButton("opc3", "Bandeira 3"), 
-                quickReplyButton("opc4", "Bandeira 4")],
+                quickReplyButton(getFlagID(options[0]), getFlagName(options[0])), 
+                quickReplyButton(getFlagID(options[1]), getFlagName(options[1])), 
+                quickReplyButton(getFlagID(options[2]), getFlagName(options[2])), 
+                quickReplyButton(getFlagID(options[3]), getFlagName(options[3]))
+            ],
             quoted: message
         })
     }
