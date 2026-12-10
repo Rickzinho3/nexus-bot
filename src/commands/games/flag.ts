@@ -17,7 +17,7 @@ const flag: Command = {
 
     async execute({sock, jid, message}){
         await sendButtonsMessage(sock, jid, {
-            text: `A banderia é ${flags[Math.floor(Math.random() * 10 + 4)].flag}.`,
+            text: `A banderia é ${flags[Math.floor(Math.random() * 4)].flag}.`,
             buttons: [
                 quickReplyButton("opc1", "Bandeira 1"), 
                 quickReplyButton("opc2", "Bandeira 2"), 
