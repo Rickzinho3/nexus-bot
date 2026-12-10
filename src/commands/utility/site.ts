@@ -1,4 +1,4 @@
-import { sendButtonsMessage, urlButton } from "../../utils/buttons.js";
+import { sendButtonsMessage, urlButton } from "../../utils/buttons.ts/buttons.js";
 import type { Command } from "../types.js";
 
 const site: Command = {
