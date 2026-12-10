@@ -126,8 +126,9 @@ export async function handleFlagResponse(
 
     await sock.sendMessage(jid, {
         text:
-            `🏆 Parabéns, @${participantJid.split("@")[0]}!\n\n` +
-            `Você acertou a bandeira de ${game.correctCountryName} e ganhou 2 pontos!`,
+            `Parabéns, @${participantJid.split("@")[0]} 🎉\n\n` +
+            `Você acertou a bandeira de *${game.correctCountryName}*.` +
+            '\n+2 pontos',
         mentions: [participantJid],
     });
 
