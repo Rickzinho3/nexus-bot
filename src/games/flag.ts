@@ -2,17 +2,34 @@
 import { randomUUID } from "node:crypto";
 import type { WASocket, WAMessage } from "@whiskeysockets/baileys";
 
-import { quickReplyButton, sendButtonsMessage } from "../utils/buttons.ts/buttons.js";
+import {
+    quickReplyButton,
+    sendButtonsMessage,
+} from "../utils/buttons.ts/buttons.js";
 import { gerarUnicosFisherYates } from "../utils/fisherYates.js";
-import { getFlag, getFlagID, getFlagName, getFlagsLength } from "../utils/flags.js";
+import {
+    getFlag,
+    getFlagID,
+    getFlagName,
+    getFlagsLength,
+} from "../utils/flags.js";
 import randomNumber from "../utils/randomNumber.js";
 import { addGamePoints } from "../database/ranking.js";
+
+const GAME_DURATION = 30_000;
+const HINT_DELAY = 15_000;
+const MAX_ATTEMPTS = 2;
+const GAME_POINTS = 2;
 
 interface FlagGame {
     id: string;
     correctCountryId: string;
     correctCountryName: string;
+    correctCountryFlag: string;
     active: boolean;
+    attempts: Map<string, number>;
+    hintTimeout?: ReturnType<typeof setTimeout>;
+    timeout?: ReturnType<typeof setTimeout>;
 }
 
 const activeGames = new Map<string, FlagGame>();
@@ -32,6 +49,29 @@ function shuffle<T>(array: T[]): T[] {
     return result;
 }
 
+function clearGameTimers(game: FlagGame): void {
+    if (game.hintTimeout) {
+        clearTimeout(game.hintTimeout);
+    }
+
+    if (game.timeout) {
+        clearTimeout(game.timeout);
+    }
+}
+
+function getCountryHint(countryName: string): string {
+    const letters = [...countryName].filter((char) =>
+        /\p{L}/u.test(char),
+    );
+
+    const firstLetter = letters[0] ?? "?";
+
+    return (
+        `Dica: começa com *${firstLetter.toLocaleUpperCase("pt-BR")}* ` +
+        `e tem *${letters.length} letras*.`
+    );
+}
+
 export async function startFlagGame(
     sock: WASocket,
     userId: string,
@@ -43,25 +83,27 @@ export async function startFlagGame(
     if (activeGames.has(gameKey)) {
         await sock.sendMessage(
             jid,
-            { text: "Já existe uma partida da bandeira em andamento neste grupo." },
+            {
+                text: "Já existe uma partida da bandeira em andamento neste grupo.",
+            },
             { quoted: message },
         );
+
         return;
     }
 
-    // Qautro alternativas: uma correta e duas incorretas.
     const options = gerarUnicosFisherYates(4, 0, getFlagsLength());
-
     const correctIndex = randomNumber(0, options.length - 1);
     const correctOption = options[correctIndex];
-
     const gameId = randomUUID();
 
     const game: FlagGame = {
         id: gameId,
         correctCountryId: getFlagID(correctOption),
         correctCountryName: getFlagName(correctOption),
+        correctCountryFlag: getFlag(correctOption),
         active: true,
+        attempts: new Map(),
     };
 
     activeGames.set(gameKey, game);
@@ -70,7 +112,9 @@ export async function startFlagGame(
 
     try {
         await sendButtonsMessage(sock, jid, {
-            text: `A bandeira é ${getFlag(correctOption)}.\n\nValendo 2 pontos! Qual é esse país?`,
+            text:
+                `A bandeira escolhida é: ${game.correctCountryFlag}\n\n` +
+                "O primeiro a acertar ganha a rodada.",
             buttons: shuffledOptions.map((index) =>
                 quickReplyButton(
                     `flag:${gameId}:${getFlagID(index)}`,
@@ -79,8 +123,48 @@ export async function startFlagGame(
             ),
             quoted: message,
         });
+
+        // Dica após 15 segundos.
+        game.hintTimeout = setTimeout(async () => {
+            if (!game.active || activeGames.get(gameKey) !== game) {
+                return;
+            }
+
+            try {
+                await sock.sendMessage(jid, {
+                    text: getCountryHint(game.correctCountryName),
+                });
+            } catch (error) {
+                console.error("[FLAG] Erro ao enviar dica:", error);
+            }
+        }, HINT_DELAY);
+
+        // Encerramento automático após 30 segundos.
+        game.timeout = setTimeout(async () => {
+            if (!game.active || activeGames.get(gameKey) !== game) {
+                return;
+            }
+
+            game.active = false;
+            activeGames.delete(gameKey);
+            clearGameTimers(game);
+
+            try {
+                await sock.sendMessage(jid, {
+                    text:
+                        "⏰ *Tempo esgotado!*\n\n" +
+                        `A resposta era ${game.correctCountryFlag} ` +
+                        `*${game.correctCountryName}*.\n\n` +
+                        "Mais sorte na próxima rodada!",
+                });
+            } catch (error) {
+                console.error("[FLAG] Erro ao encerrar partida:", error);
+            }
+        }, GAME_DURATION);
     } catch (error) {
+        game.active = false;
         activeGames.delete(gameKey);
+        clearGameTimers(game);
         throw error;
     }
 }
@@ -102,33 +186,54 @@ export async function handleFlagResponse(
     const gameKey = getGameKey(userId, jid);
     const game = activeGames.get(gameKey);
 
-    // Ignorar respostas de partidas encerradas ou botões antigos.
     if (!game || !game.active || game.id !== gameId) {
         return true;
     }
 
-    // Resposta incorreta: a partida continua.
-    if (countryId !== game.correctCountryId) {
+    const attemptsUsed = game.attempts.get(participantJid) ?? 0;
+
+    if (attemptsUsed >= MAX_ATTEMPTS) {
         return true;
     }
 
-    // Encerrar imediatamente para impedir dois vencedores.
-    game.active = false;
-    activeGames.delete(gameKey);
+    // Resposta correta.
+    if (countryId === game.correctCountryId) {
+        game.active = false;
+        activeGames.delete(gameKey);
+        clearGameTimers(game);
 
-    await addGamePoints(
-        userId,
-        jid,
-        participantJid,
-        2,
-        participantName,
-    );
+        await addGamePoints(
+            userId,
+            jid,
+            participantJid,
+            GAME_POINTS,
+            participantName,
+        );
+
+        await sock.sendMessage(jid, {
+            text:
+                `Parabéns, @${participantJid.split("@")[0]} 🎉\n\n` +
+                `Você acertou a bandeira de *${game.correctCountryName}*.` +
+                `\n+${GAME_POINTS} pontos`,
+            mentions: [participantJid],
+        });
+
+        return true;
+    }
+
+    // Resposta incorreta.
+    const newAttempts = attemptsUsed + 1;
+    game.attempts.set(participantJid, newAttempts);
+
+    const remainingAttempts = MAX_ATTEMPTS - newAttempts;
+
+    const feedback =
+        remainingAttempts > 0
+            ? `❌ Resposta incorreta!\nVocê ainda tem *${remainingAttempts} tentativa*.`
+            : "❌ Resposta incorreta!\nVocê esgotou suas *2 tentativas* nesta rodada.";
 
     await sock.sendMessage(jid, {
-        text:
-            `Parabéns, @${participantJid.split("@")[0]} 🎉\n\n` +
-            `Você acertou a bandeira de *${game.correctCountryName}*.` +
-            '\n+2 pontos',
+        text: `@${participantJid.split("@")[0]}, ${feedback}`,
         mentions: [participantJid],
     });
 
