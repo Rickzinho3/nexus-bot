@@ -21,7 +21,7 @@ const flag: Command = {
     aliases: ["bandeira"],
 
     async execute({sock, jid, message}){
-        const options: number[] = gerarUnicosFisherYates(4, 0 , 3);
+        const options: number[] = gerarUnicosFisherYates(4, 0 , getFlagsLength());
 
         await sendButtonsMessage(sock, jid, {
             text: `A banderia é ${getFlag(options[0])}.\n\nValendo 2 pontos, qual é esse país?`,
