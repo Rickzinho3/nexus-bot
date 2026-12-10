@@ -106,13 +106,13 @@ export async function addGamePoints(
         throw new Error("[RANKING] Pontuação inválida.");
     }
 
-    console.log("[RANKING] Registrando pontos:", {
-        userId,
-        groupJid,
-        participantJid,
-        participantName,
-        points,
-    });
+    // console.log("[RANKING] Registrando pontos:", {
+    //     userId,
+    //     groupJid,
+    //     participantJid,
+    //     participantName,
+    //     points,
+    // });
 
     await pool.query(
         `INSERT INTO group_message_stats (

@@ -1,7 +1,6 @@
 
 import { randomUUID } from "node:crypto";
 import type { WASocket, WAMessage } from "@whiskeysockets/baileys";
-
 import {
     quickReplyButton,
     sendButtonsMessage,
@@ -172,6 +171,7 @@ export async function startFlagGame(
 export async function handleFlagResponse(
     sock: WASocket,
     userId: string,
+    message: WAMessage,
     jid: string,
     participantJid: string,
     buttonId: string,
@@ -216,6 +216,8 @@ export async function handleFlagResponse(
                 `Você acertou a bandeira de *${game.correctCountryName}*.` +
                 `\n+${GAME_POINTS} pontos`,
             mentions: [participantJid],
+        }, {
+            quoted: message
         });
 
         return true;
@@ -235,6 +237,8 @@ export async function handleFlagResponse(
     await sock.sendMessage(jid, {
         text: `@${participantJid.split("@")[0]}, ${feedback}`,
         mentions: [participantJid],
+    }, {
+        quoted: message
     });
 
     return true;

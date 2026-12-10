@@ -198,10 +198,11 @@ export async function handleMessages(
             participantAlt: message.key.participantAlt,
             senderResolved: getSenderJid(message, sock),
         });
-        
+
         await handleFlagResponse(
             sock,
             userId,
+            message,
             jid,
             message.key.participant ?? getSenderJid(message, sock),
             buttonId,
