@@ -5,6 +5,7 @@ export interface RankingMember {
     participantJid: string;
     participantName: string | null;
     messageCount: number;
+    gamePoints: number;
 }
 
 export async function registerGroupMessage(
@@ -50,7 +51,8 @@ export async function getTopGroupMembers(
         `SELECT
             participant_jid AS "participantJid",
             participant_name AS "participantName",
-            message_count AS "messageCount"
+            message_count AS "messageCount",
+            game_points AS "gamePoints"
          FROM group_message_stats
          WHERE user_id = $1
            AND group_jid = $2
