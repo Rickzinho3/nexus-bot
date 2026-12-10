@@ -15,8 +15,7 @@ const flag: Command = {
                 quickReplyButton("opc1", "Bandeira 1"), 
                 quickReplyButton("opc2", "Bandeira 2"), 
                 quickReplyButton("opc3", "Bandeira 3"), 
-                quickReplyButton("opc4", "Bandeira 4"), 
-                quickReplyButton("opc5", "Bandeira 5"),],
+                quickReplyButton("opc4", "Bandeira 4")],
             quoted: message
         })
     }
