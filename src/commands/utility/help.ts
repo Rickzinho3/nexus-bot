@@ -99,6 +99,7 @@ export const menu: Command = {
 
         const prefix = await getCommandPrefix(userId);
         const requestedCategory = normalize(args[0] ?? "") || null;
+        const botName = await getBotName(userId) ?? "Não encontrado";
 
         // Menu de informações
         if (requestedCategory === "info") {
@@ -106,8 +107,6 @@ export const menu: Command = {
                 getBotStatusDetails(userId),
                 countGroups(userId),
             ]);
-
-            const botName = await getBotName(userId) ?? "Não encontrado";
 
             const online = statusDetails?.status === "online";
             const connectedAt = getWhatsAppConnectedAt(userId);
@@ -142,7 +141,9 @@ export const menu: Command = {
         // Menu principal
         if (!requestedCategory) {
             const lines = [
-                "🗿 *NEXUS BOT*",
+                `Bem-vindo(a) ao menu do bot *${botName}:*`,
+                "",
+                `Ajude o Orbit a continuar crescendo, mande ${prefix}donate <valor>.`,
                 "",
                 "*Os mais usados* 👇",
                 `🖼️ *${prefix}sticker | ${prefix}s* - Na legenda de uma foto e vira *figurinha*`,
