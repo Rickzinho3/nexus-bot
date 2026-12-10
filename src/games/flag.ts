@@ -49,8 +49,8 @@ export async function startFlagGame(
         return;
     }
 
-    // Três alternativas: uma correta e duas incorretas.
-    const options = gerarUnicosFisherYates(3, 0, getFlagsLength());
+    // Qautro alternativas: uma correta e duas incorretas.
+    const options = gerarUnicosFisherYates(4, 0, getFlagsLength());
 
     const correctIndex = randomNumber(0, options.length - 1);
     const correctOption = options[correctIndex];
