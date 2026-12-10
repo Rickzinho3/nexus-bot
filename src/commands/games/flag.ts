@@ -21,16 +21,18 @@ const flag: Command = {
     aliases: ["bandeira"],
 
     async execute({sock, jid, message}){
-        const options: number[] = gerarUnicosFisherYates(4, 0 , getFlagsLength());
+        const options: number[] = gerarUnicosFisherYates(4, 0, getFlagsLength());
+        // sorteia qual das quatro bandeiras será a correra
+        const correctIndex = randomNumber(0, 3);
+        const correctCountry = options[correctIndex];
+        // embaralha as alternativas para os botões
+        const shuffledOptions = [...options].sort(() => Math.random() - 0.5);
 
         await sendButtonsMessage(sock, jid, {
-            text: `A banderia é ${getFlag(options[0])}.\n\nValendo 2 pontos, qual é esse país?`,
-            buttons: [
-                quickReplyButton(getFlagID(options[0]), getFlagName(options[0])), 
-                quickReplyButton(getFlagID(options[1]), getFlagName(options[1])), 
-                quickReplyButton(getFlagID(options[2]), getFlagName(options[2])), 
-                quickReplyButton(getFlagID(options[3]), getFlagName(options[3]))
-            ],
+            text: `A banderia é ${getFlag(correctCountry)}.\n\nValendo 2 pontos, qual é esse país?`,
+            buttons: shuffledOptions.map(index =>
+                quickReplyButton(getFlagID(index), getFlagName(index))
+            ),
             quoted: message
         })
     }
