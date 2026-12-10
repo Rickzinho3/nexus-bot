@@ -197,6 +197,10 @@ const flags = [
     { id: "195", flag: "🇿🇼", countryName: "Zimbábue" },
 ]
 
+export function getFlagsLength(): number {
+    return flags.length - 1;
+}
+
 export function getFlag(index: number): string {
     return flags[index].flag;
 }
