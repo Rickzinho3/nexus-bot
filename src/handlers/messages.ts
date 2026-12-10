@@ -193,6 +193,12 @@ export async function handleMessages(
     const buttonId = getButtonResponseId(message.message);
 
     if (buttonId?.startsWith("flag:")) {
+        console.log("[FLAG] Identidade do participante:", {
+            participant: message.key.participant,
+            participantAlt: message.key.participantAlt,
+            senderResolved: getSenderJid(message, sock),
+        });
+        
         await handleFlagResponse(
             sock,
             userId,
