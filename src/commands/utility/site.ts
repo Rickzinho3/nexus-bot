@@ -9,8 +9,8 @@ const site: Command = {
 
     async execute({ sock, jid, message }) {
         await sendButtonsMessage(sock, jid, {
-            text: "🌐 *Nosso site*\n\nhttps://bot-orbit.space/",
-            buttons: [urlButton("Abrir site 🌐", "https://bot-orbit.space/")],
+            text: "Acesse nosso site 👇\n\n",
+            buttons: [urlButton("Abrir site", "https://bot-orbit.space/")],
             quoted: message,
         })
     }
