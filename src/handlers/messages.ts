@@ -197,7 +197,7 @@ export async function handleMessages(
             sock,
             userId,
             jid,
-            getSenderJid(message, sock),
+            message.key.participant ?? getSenderJid(message, sock),
             buttonId,
             participantName,
         );
