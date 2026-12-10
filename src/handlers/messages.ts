@@ -14,6 +14,38 @@ import { getGroupSettings } from "../database/group-settings.js";
 
 import { handleAntiLink, handleAntiSpam } from "./moderation.js";
 
+import { handleFlagResponse } from "../games/flag.js";
+// import { getButtonReplyId } from "baileys-buttons";
+
+function getButtonResponseId(message: WAMessage["message"]): string | null {
+    if (!message) return null;
+
+    // Botões quickReply (Native Flow)
+    const paramsJson =
+        message.interactiveResponseMessage
+            ?.nativeFlowResponseMessage?.paramsJson;
+
+    if (paramsJson) {
+        try {
+            const params = JSON.parse(paramsJson) as { id?: unknown };
+
+            if (typeof params.id === "string") {
+                return params.id;
+            }
+        } catch {
+            console.error("[BUTTONS] Erro ao interpretar resposta interativa.");
+        }
+    }
+
+    // Formatos antigos do Baileys
+    return (
+        message.buttonsResponseMessage?.selectedButtonId ??
+        message.templateButtonReplyMessage?.selectedId ??
+        message.listResponseMessage?.singleSelectReply?.selectedRowId ??
+        null
+    );
+}
+
 async function recordMessageProcessed(
     userId: string,
     groupJid: string,
@@ -50,6 +82,18 @@ async function recordRankingMessage(
         console.error("[RANKING] Erro ao registrar mensagem:", error);
     }
 }
+// // Flag game
+// function getButtonResponseId(message: WAMessage): string | null {
+//     const content = message.message;
+//     if (!content) return null;
+
+//     return (
+//         content.buttonsResponseMessage?.selectedButtonId ??
+//         content.templateButtonReplyMessage?.selectedId ??
+//         content.listResponseMessage?.singleSelectReply?.selectedRowId ??
+//         null
+//     );
+// }
 
 export async function handleMessages(
     sock: WASocket,
@@ -141,6 +185,22 @@ export async function handleMessages(
                 });
             }
         }
+
+        return;
+    }
+
+    // RESPOSTAS DO JOGO DA BANDEIRA
+    const buttonId = getButtonResponseId(message.message);
+
+    if (buttonId?.startsWith("flag:")) {
+        await handleFlagResponse(
+            sock,
+            userId,
+            jid,
+            getSenderJid(message, sock),
+            buttonId,
+            participantName,
+        );
 
         return;
     }

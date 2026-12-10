@@ -88,3 +88,40 @@ export async function getGroupParticipantName(
 
     return result.rows[0]?.participant_name ?? null;
 }
+
+export async function addGamePoints(
+    userId: string,
+    groupJid: string,
+    participantJid: string,
+    points: number,
+    participantName: string | null = null,
+): Promise<void> {
+    if (!userId?.trim()) {
+        throw new Error("[RANKING] userId inválido.");
+    }
+
+    if (!Number.isInteger(points) || points <= 0) {
+        throw new Error("[RANKING] Pontuação inválida.");
+    }
+
+    await pool.query(
+        `INSERT INTO group_message_stats (
+            user_id,
+            group_jid,
+            participant_jid,
+            participant_name,
+            message_count,
+            game_points
+        )
+        VALUES ($1, $2, $3, $4, 0, $5)
+        ON CONFLICT (user_id, group_jid, participant_jid)
+        DO UPDATE SET
+            participant_name = COALESCE(
+                EXCLUDED.participant_name,
+                group_message_stats.participant_name
+            ),
+            game_points = group_message_stats.game_points + EXCLUDED.game_points,
+            updated_at = NOW()`,
+        [userId, groupJid, participantJid, participantName, points],
+    );
+}
