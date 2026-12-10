@@ -7,7 +7,7 @@ const site: Command = {
     aliases: ["st"],
 
     async execute ({ reply }) {
-        await reply("🌐 *Nosso site*\n\nhttps://bot-orbit.vercel.app/sign-in")
+        await reply("🌐 *Nosso site*\n\nhttps://bot-orbit.space/")
     }
 }
 
