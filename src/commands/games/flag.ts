@@ -12,7 +12,7 @@ const flag: Command = {
 
     async execute({sock, jid, message}){
         await sendButtonsMessage(sock, jid, {
-            text: `A banderia é ${getFlag(randomNumber(0, getFlagsLength()))}.`,
+            text: `A banderia é ${getFlag(randomNumber(0, getFlagsLength()))}.\n\nValendo 2 pontos, qual é esse país?`,
             buttons: [
                 quickReplyButton("opc1", "Bandeira 1"), 
                 quickReplyButton("opc2", "Bandeira 2"), 
