@@ -17,6 +17,7 @@ import { handleAntiLink, handleAntiSpam } from "./moderation.js";
 
 import { handleFlagResponse } from "../games/flag.js";
 import { handleQuizResponse } from "../games/quiz.js";
+import { handleMatematicaResponse } from "../games/matematica.js";
 // import { getButtonReplyId } from "baileys-buttons";
 
 function getButtonResponseId(message: WAMessage["message"]): string | null {
@@ -223,6 +224,27 @@ export async function handleMessages(
         });
 
         await handleQuizResponse(
+            sock,
+            userId,
+            message,
+            jid,
+            message.key.participant ?? getSenderJid(message, sock),
+            buttonId,
+            participantName,
+        );
+
+        return;
+    }
+
+    // RESPOSTAS DO JOGO DE MATEMÁTICA
+    if (buttonId?.startsWith("matematica:")) {
+        console.log("[MATEMATICA] Identidade do participante:", {
+            participant: message.key.participant,
+            participantAlt: message.key.participantAlt,
+            senderResolved: getSenderJid(message, sock),
+        });
+
+        await handleMatematicaResponse(
             sock,
             userId,
             message,
