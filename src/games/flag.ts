@@ -15,6 +15,11 @@ import {
 } from "../utils/flags.js";
 import randomNumber from "../utils/randomNumber.js";
 import { addGamePoints } from "../database/ranking.js";
+import {
+    GAME_IN_PROGRESS_MESSAGE,
+    tryStartActiveGame,
+    type ActiveGameHandle,
+} from "./active-game.js";
 
 const GAME_DURATION = 30_000;
 const HINT_DELAY = 15_000;
@@ -29,6 +34,7 @@ interface FlagGame {
     correctCountryContinents: string[];
     active: boolean;
     attempts: Map<string, number>;
+    lock?: ActiveGameHandle;
     hintTimeout?: ReturnType<typeof setTimeout>;
     timeout?: ReturnType<typeof setTimeout>;
 }
@@ -60,6 +66,17 @@ function clearGameTimers(game: FlagGame): void {
     }
 }
 
+function finishFlagGame(gameKey: string, game: FlagGame): void {
+    game.active = false;
+
+    if (activeGames.get(gameKey) === game) {
+        activeGames.delete(gameKey);
+    }
+
+    clearGameTimers(game);
+    game.lock?.release();
+}
+
 function getCountryHint(continents: string[]): string {
     if (continents.length > 1) {
         return (
@@ -79,18 +96,6 @@ export async function startFlagGame(
 ): Promise<void> {
     const gameKey = getGameKey(userId, jid);
 
-    if (activeGames.has(gameKey)) {
-        await sock.sendMessage(
-            jid,
-            {
-                text: "Já existe uma partida da bandeira em andamento neste grupo.",
-            },
-            { quoted: message },
-        );
-
-        return;
-    }
-
     const options = gerarUnicosFisherYates(4, 0, getFlagsLength());
     const correctIndex = randomNumber(0, options.length - 1);
     const correctOption = options[correctIndex];
@@ -106,6 +111,23 @@ export async function startFlagGame(
         attempts: new Map(),
     };
 
+    const lock = tryStartActiveGame(userId, jid, "flag", () => {
+        finishFlagGame(gameKey, game);
+    });
+
+    if (!lock) {
+        await sock.sendMessage(
+            jid,
+            {
+                text: GAME_IN_PROGRESS_MESSAGE,
+            },
+            { quoted: message },
+        );
+
+        return;
+    }
+
+    game.lock = lock;
     activeGames.set(gameKey, game);
 
     const shuffledOptions = shuffle(options);
@@ -146,9 +168,7 @@ export async function startFlagGame(
                 return;
             }
 
-            game.active = false;
-            activeGames.delete(gameKey);
-            clearGameTimers(game);
+            finishFlagGame(gameKey, game);
 
             try {
                 await sock.sendMessage(jid, {
@@ -163,9 +183,7 @@ export async function startFlagGame(
             }
         }, GAME_DURATION);
     } catch (error) {
-        game.active = false;
-        activeGames.delete(gameKey);
-        clearGameTimers(game);
+        finishFlagGame(gameKey, game);
         throw error;
     }
 }
@@ -200,9 +218,7 @@ export async function handleFlagResponse(
 
     // Resposta correta.
     if (countryId === game.correctCountryId) {
-        game.active = false;
-        activeGames.delete(gameKey);
-        clearGameTimers(game);
+        finishFlagGame(gameKey, game);
 
         const finalPoints = attemptsUsed === 0 ? 2 : 1;
 

@@ -7,6 +7,11 @@ import {
 import randomNumber from "../utils/randomNumber.js";
 import { addGamePoints } from "../database/ranking.js";
 import { QUIZ_QUESTIONS } from "./quiz-questions.js";
+import {
+    GAME_IN_PROGRESS_MESSAGE,
+    tryStartActiveGame,
+    type ActiveGameHandle,
+} from "./active-game.js";
 
 const GAME_DURATION = 30_000;
 const HINT_DELAY = 15_000;
@@ -20,6 +25,7 @@ interface QuizGame {
     correctAnswer: string;
     active: boolean;
     answered: Set<string>;
+    lock?: ActiveGameHandle;
     hintTimeout?: ReturnType<typeof setTimeout>;
     timeout?: ReturnType<typeof setTimeout>;
 }
@@ -51,6 +57,17 @@ function clearGameTimers(game: QuizGame): void {
     }
 }
 
+function finishQuizGame(gameKey: string, game: QuizGame): void {
+    game.active = false;
+
+    if (activeGames.get(gameKey) === game) {
+        activeGames.delete(gameKey);
+    }
+
+    clearGameTimers(game);
+    game.lock?.release();
+}
+
 function getQuizHint(game: QuizGame): string {
     const wrongOptions = game.options.filter(
         (_, index) => index !== game.correctOptionIndex,
@@ -69,18 +86,6 @@ export async function startQuizGame(
 ): Promise<void> {
     const gameKey = getGameKey(userId, jid);
 
-    if (activeGames.has(gameKey)) {
-        await sock.sendMessage(
-            jid,
-            {
-                text: "Já existe uma partida do quiz em andamento neste grupo.",
-            },
-            { quoted: message },
-        );
-
-        return;
-    }
-
     const question =
         QUIZ_QUESTIONS[randomNumber(0, QUIZ_QUESTIONS.length - 1)];
     const correctAnswer = question.options[question.correctIndex];
@@ -97,6 +102,23 @@ export async function startQuizGame(
         answered: new Set(),
     };
 
+    const lock = tryStartActiveGame(userId, jid, "quiz", () => {
+        finishQuizGame(gameKey, game);
+    });
+
+    if (!lock) {
+        await sock.sendMessage(
+            jid,
+            {
+                text: GAME_IN_PROGRESS_MESSAGE,
+            },
+            { quoted: message },
+        );
+
+        return;
+    }
+
+    game.lock = lock;
     activeGames.set(gameKey, game);
 
     try {
@@ -133,9 +155,7 @@ export async function startQuizGame(
                 return;
             }
 
-            game.active = false;
-            activeGames.delete(gameKey);
-            clearGameTimers(game);
+            finishQuizGame(gameKey, game);
 
             try {
                 await sock.sendMessage(jid, {
@@ -149,9 +169,7 @@ export async function startQuizGame(
             }
         }, GAME_DURATION);
     } catch (error) {
-        game.active = false;
-        activeGames.delete(gameKey);
-        clearGameTimers(game);
+        finishQuizGame(gameKey, game);
         throw error;
     }
 }
@@ -193,9 +211,7 @@ export async function handleQuizResponse(
 
     // Resposta correta.
     if (optionIndex === game.correctOptionIndex) {
-        game.active = false;
-        activeGames.delete(gameKey);
-        clearGameTimers(game);
+        finishQuizGame(gameKey, game);
 
         await addGamePoints(
             userId,
