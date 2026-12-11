@@ -16,6 +16,7 @@ import { isAnyMuted } from "../database/muted-members.js";
 import { handleAntiLink, handleAntiSpam } from "./moderation.js";
 
 import { handleFlagResponse } from "../games/flag.js";
+import { handleQuizResponse } from "../games/quiz.js";
 // import { getButtonReplyId } from "baileys-buttons";
 
 function getButtonResponseId(message: WAMessage["message"]): string | null {
@@ -201,6 +202,27 @@ export async function handleMessages(
         });
 
         await handleFlagResponse(
+            sock,
+            userId,
+            message,
+            jid,
+            message.key.participant ?? getSenderJid(message, sock),
+            buttonId,
+            participantName,
+        );
+
+        return;
+    }
+
+    // RESPOSTAS DO JOGO DO QUIZ
+    if (buttonId?.startsWith("quiz:")) {
+        console.log("[QUIZ] Identidade do participante:", {
+            participant: message.key.participant,
+            participantAlt: message.key.participantAlt,
+            senderResolved: getSenderJid(message, sock),
+        });
+
+        await handleQuizResponse(
             sock,
             userId,
             message,
