@@ -221,22 +221,22 @@ export async function handleQuizResponse(
             participantName,
         );
 
-        await sock.sendMessage(jid, {
-            text:
-                `Parabéns, @${participantJid.split("@")[0]} 🎉\n\n` +
-                `Você acertou a resposta: *${game.correctAnswer}*.` +
-                `\n+${GAME_POINTS} pontos`,
-            mentions: [participantJid],
-        }, {
-            quoted: message
-        });
+        // await sock.sendMessage(jid, {
+        //     text:
+        //         `Parabéns, @${participantJid.split("@")[0]} 🎉\n\n` +
+        //         `Você acertou a resposta: *${game.correctAnswer}*.` +
+        //         `\n+${GAME_POINTS} pontos`,
+        //     mentions: [participantJid],
+        // }, {
+        //     quoted: message
+        // });
 
         await sendButtonsMessage(sock, jid, {
             text:
                 `Parabéns, @${participantJid.split("@")[0]} 🎉\n\n` +
                 `Você acertou a resposta: *${game.correctAnswer}*.` +
                 `\n+${GAME_POINTS} pontos`,
-            buttons: [quickReplyButton('/quiz', 'Jogar novamente')],
+            buttons: [quickReplyButton('jogar_novamente', '/quiz')],
         })
 
         return true;
