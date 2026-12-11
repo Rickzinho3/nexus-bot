@@ -46,7 +46,7 @@ import type { Command } from "../types.js";
 const flag: Command = {
     name: "flag",
     description: "Adivinhe a bandeira",
-    category: "games",
+    category: "jogos",
     usage: "/flag",
     aliases: ["bandeira"],
 
