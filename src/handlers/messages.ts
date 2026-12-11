@@ -19,6 +19,7 @@ import { handleFlagResponse, startFlagGame } from "../games/flag.js";
 import { handleQuizResponse, startQuizGame } from "../games/quiz.js";
 import { handleMatematicaResponse, startMatematicaGame } from "../games/matematica.js";
 import { handleForcaMessage, startForcaGame } from "../games/forca.js";
+import { handleVodResponse } from "../fun/vod.js";
 // import { getButtonReplyId } from "baileys-buttons";
 
 function getButtonResponseId(message: WAMessage["message"]): string | null {
@@ -220,6 +221,24 @@ export async function handleMessages(
             message.key.participant ?? getSenderJid(message, sock),
             buttonId,
             participantName,
+        );
+
+        return;
+    }
+
+    // RESPOSTAS DO VERDADE OU DESAFIO (/vod)
+    if (buttonId?.startsWith("vod:")) {
+        await handleVodResponse(
+            sock,
+            userId,
+            message,
+            jid,
+            [
+                message.key.participant,
+                message.key.participantAlt,
+                ...getSenderJids(message, sock),
+            ].filter((participant): participant is string => !!participant),
+            buttonId,
         );
 
         return;
