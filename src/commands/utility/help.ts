@@ -79,7 +79,6 @@ function matchesCategory(
     return values.includes(normalize(command.category));
 }
 
-
 export const menu: Command = {
     name: "menu",
     description: "Exibe o menu de comandos.",
@@ -212,3 +211,5 @@ export const menu: Command = {
         await reply(lines.join("\n"));
     },
 };
+
+export default menu;
