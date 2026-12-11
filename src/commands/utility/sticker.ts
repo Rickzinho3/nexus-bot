@@ -1,4 +1,3 @@
-
 import type { Command } from "../types.js";
 import {
     downloadContentFromMessage,
@@ -13,6 +12,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { getCommandPrefix } from "../../database/settings.js";
+import { sendSoundSticker } from "../../utils/sound-sticker.js";
 
 const require = createRequire(import.meta.url);
 const ffmpegPath: string | null = require("ffmpeg-static");
@@ -65,7 +65,56 @@ function getMedia(message: WAMessage): {
     return null;
 }
 
-async function createAnimatedSticker(input: Buffer): Promise<Buffer> {
+/** Roda o ffmpeg e devolve o stderr (onde ele imprime o progresso). */
+function runFfmpeg(args: string[]): Promise<string> {
+    if (!ffmpegPath) {
+        return Promise.reject(new Error("FFmpeg não encontrado."));
+    }
+
+    return new Promise<string>((resolve, reject) => {
+        const ffmpegProcess = spawn(ffmpegPath, args);
+        let stderr = "";
+
+        ffmpegProcess.stderr?.on("data", (chunk: Buffer) => {
+            stderr += chunk.toString();
+        });
+
+        ffmpegProcess.on("error", reject);
+
+        ffmpegProcess.on("close", (code: number | null) => {
+            if (code === 0) {
+                resolve(stderr);
+            } else {
+                reject(new Error(`FFmpeg terminou com código ${code}`));
+            }
+        });
+    });
+}
+
+/** Duração em segundos a partir do último `time=` do progresso do ffmpeg. */
+function parseFfmpegSeconds(stderr: string): number {
+    const matches = [...stderr.matchAll(/time=(\d+):(\d+):([\d.]+)/g)];
+    const last = matches[matches.length - 1];
+
+    if (!last) {
+        return 6;
+    }
+
+    const seconds =
+        Number(last[1]) * 3600 + Number(last[2]) * 60 + Number(last[3]);
+
+    return Math.min(6, Math.max(1, Math.ceil(seconds)));
+}
+
+interface AnimatedSticker {
+    webp: Buffer;
+    /** Áudio do vídeo em Ogg/Opus, quando o vídeo tem som. */
+    audio: { buffer: Buffer; seconds: number } | null;
+}
+
+async function createAnimatedSticker(
+    input: Buffer,
+): Promise<AnimatedSticker> {
     if (!ffmpegPath) {
         throw new Error("FFmpeg não encontrado.");
     }
@@ -80,37 +129,54 @@ async function createAnimatedSticker(input: Buffer): Promise<Buffer> {
 
     const inputPath = path.join(tempDirectory, "input.mp4");
     const outputPath = path.join(tempDirectory, "output.webp");
+    const audioPath = path.join(tempDirectory, "output.ogg");
 
     try {
         await writeFile(inputPath, input);
 
-        await new Promise<void>((resolve, reject) => {
-            const ffmpegProcess = spawn(ffmpegPath, [
+        await runFfmpeg([
+            "-y",
+            "-i", inputPath,
+            "-t", "6",
+            "-vf",
+            "fps=12,scale=512:512:force_original_aspect_ratio=decrease:flags=lanczos,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000",
+            "-loop", "0",
+            "-an",
+            "-vcodec", "libwebp",
+            "-quality", "65",
+            "-compression_level", "4",
+            outputPath,
+        ]);
+
+        const webp = await readFile(outputPath);
+
+        // Figurinha com som: extrai o áudio do vídeo em Ogg/Opus, no
+        // mesmo corte de 6s da animação. Vídeo sem trilha de áudio (ou
+        // qualquer falha aqui) cai pra figurinha animada comum.
+        let audio: AnimatedSticker["audio"] = null;
+        try {
+            const stderr = await runFfmpeg([
                 "-y",
                 "-i", inputPath,
                 "-t", "6",
-                "-vf",
-                "fps=12,scale=512:512:force_original_aspect_ratio=decrease:flags=lanczos,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000",
-                "-loop", "0",
-                "-an",
-                "-vcodec", "libwebp",
-                "-quality", "65",
-                "-compression_level", "4",
-                outputPath,
+                "-vn",
+                "-map", "0:a:0",
+                "-c:a", "libopus",
+                "-b:a", "32k",
+                "-ac", "1",
+                "-ar", "48000",
+                audioPath,
             ]);
 
-            ffmpegProcess.on("error", reject);
+            const buffer = await readFile(audioPath);
+            if (buffer.length > 0) {
+                audio = { buffer, seconds: parseFfmpegSeconds(stderr) };
+            }
+        } catch {
+            audio = null;
+        }
 
-            ffmpegProcess.on("close", (code: number | null) => {
-                if (code === 0) {
-                    resolve();
-                } else {
-                    reject(new Error(`FFmpeg terminou com código ${code}`));
-                }
-            });
-        });
-
-        return await readFile(outputPath);
+        return { webp, audio };
     } finally {
         await rm(tempDirectory, { recursive: true, force: true });
     }
@@ -148,10 +214,8 @@ const sticker: Command = {
                 media.type,
             );
 
-            let output: Buffer;
-
             if (media.type === "image") {
-                output = await sharp(input)
+                const output = await sharp(input)
                     .rotate()
                     .resize(512, 512, {
                         fit: "contain",
@@ -159,12 +223,33 @@ const sticker: Command = {
                     })
                     .webp({ quality: 80 })
                     .toBuffer();
-            } else {
-                output = await createAnimatedSticker(input);
+
+                await sock.sendMessage(jid, {
+                    sticker: output,
+                });
+                return;
+            }
+
+            const { webp, audio } = await createAnimatedSticker(input);
+
+            if (audio) {
+                try {
+                    await sendSoundSticker(
+                        sock,
+                        jid,
+                        webp,
+                        audio.buffer,
+                        audio.seconds,
+                    );
+                    return;
+                } catch (error) {
+                    // Se a figurinha com som falhar, manda a animada comum.
+                    console.error("[STICKER] Erro na figurinha com som:", error);
+                }
             }
 
             await sock.sendMessage(jid, {
-                sticker: output,
+                sticker: webp,
             });
         } catch (error) {
             console.error("[STICKER] Erro:", error);
