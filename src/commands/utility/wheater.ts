@@ -36,7 +36,7 @@ const clima: Command = {
 
             console.log("[DEBUG] Geoencoding data: " + geocoding_data)
 
-            if (!geocoding_data.length()){
+            if (!geocoding_data.length){
                 await reply("Não encontrei nada nessa cidade.");
                 return;
             }
