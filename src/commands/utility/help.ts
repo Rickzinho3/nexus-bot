@@ -9,6 +9,7 @@ import { formatDuration } from "../../utils/duration.js";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { title } from "node:process";
 
 
 function getBotVersion(): string {
@@ -37,6 +38,10 @@ const categories = {
     figurinhas: {
         title: "🖼️ Figurinhas",
         values: ["figurinhas"],
+    },
+    brincadeiras: {
+        title: '🎉 Brincadeiras',
+        values: ["brincaderias"],
     },
     jogos: {
         title: "🎮 Jogos",
