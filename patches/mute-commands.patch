@@ -1,0 +1,599 @@
+From dea5ccd99b78706198bf1e77d394259cec37ac17 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 10 Dec 2026 22:05:34 -0300
+Subject: [PATCH] feat: comandos /mute @membro, /desmute e /mutados
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+/mute @membro (ou respondendo a mensagem) silencia o membro: o bot apaga tudo
+que ele enviar no grupo. /desmute libera e /mutados lista os silenciados.
+/mute on|off continua fechando e abrindo o grupo. Os silenciados ficam na
+tabela muted_members (migrations/002_muted_members.sql), com cache em memória.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01XMkCPVJgw1M43rFGJqf9rK
+---
+ docs/database.md                 |   1 +
+ docs/permissoes.md               |   2 +-
+ migrations/002_muted_members.sql |  14 ++++
+ src/commands/admin/desmute.ts    |  55 ++++++++++++
+ src/commands/admin/mutados.ts    |  55 ++++++++++++
+ src/commands/admin/mute.test.ts  | 138 +++++++++++++++++++++++++++++++
+ src/commands/admin/mute.ts       |  69 ++++++++++++++--
+ src/database/muted-members.ts    |  89 ++++++++++++++++++++
+ src/handlers/messages.ts         |  15 +++-
+ src/utils/target.ts              |  11 +++
+ 10 files changed, 438 insertions(+), 11 deletions(-)
+ create mode 100644 migrations/002_muted_members.sql
+ create mode 100644 src/commands/admin/desmute.ts
+ create mode 100644 src/commands/admin/mutados.ts
+ create mode 100644 src/commands/admin/mute.test.ts
+ create mode 100644 src/database/muted-members.ts
+ create mode 100644 src/utils/target.ts
+
+diff --git a/docs/database.md b/docs/database.md
+index 490df2b..62387ac 100644
+--- a/docs/database.md
++++ b/docs/database.md
+@@ -26,6 +26,7 @@ execução. Em produção, faça backup e execute uma migration por vez.
+ | `warning_records` | Histórico de advertências por participante. |
+ | `activity_logs` | Eventos exibidos no dashboard. |
+ | `group_message_stats` | Ranking de mensagens por grupo. |
++| `muted_members` | Membros silenciados por `/mute`, cujas mensagens o bot apaga. |
+ | `bot_status` | Estado online/offline e último heartbeat. |
+ | `whatsapp_sessions` | Estado persistido de cada sessão. |
+ | `whatsapp_auth_state` | Estado Baileys criptografado da sessão. |
+diff --git a/docs/permissoes.md b/docs/permissoes.md
+index 989a9eb..19b3499 100644
+--- a/docs/permissoes.md
++++ b/docs/permissoes.md
+@@ -7,7 +7,7 @@
+ | `admin` | Admin (`admin`) ou criador (`superadmin`) do grupo. O número do bot também conta como admin. |
+ | `public` | Qualquer participante (ou comandos sem `permission`). |
+ 
+-Não existe mais validação de dono do bot: não há nível `owner`, nem variável `ADMIN_NUMBER`. Os comandos de administração (`.ban`, `.warn`, `.unwarn`, `.warnings`, `.group`, `.members`, `.users`, `.tagall`, `.mute`, `.promote`, `.demote`) exigem apenas ser admin ou criador do grupo.
++Não existe mais validação de dono do bot: não há nível `owner`, nem variável `ADMIN_NUMBER`. Os comandos de administração (`.ban`, `.warn`, `.unwarn`, `.warnings`, `.group`, `.members`, `.users`, `.tagall`, `.mute`, `.desmute`, `.mutados`, `.promote`, `.demote`) exigem apenas ser admin ou criador do grupo.
+ 
+ ## Como testar
+ 
+diff --git a/migrations/002_muted_members.sql b/migrations/002_muted_members.sql
+new file mode 100644
+index 0000000..adb9b4e
+--- /dev/null
++++ b/migrations/002_muted_members.sql
+@@ -0,0 +1,14 @@
++BEGIN;
++
++-- Membros silenciados pelos comandos /mute e /desmute: o bot apaga tudo que
++-- eles enviam no grupo. Uma linha por bot (user_id) + grupo + participante.
++CREATE TABLE IF NOT EXISTS muted_members (
++    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
++    user_id TEXT NOT NULL REFERENCES public."user" (id) ON DELETE CASCADE,
++    group_jid TEXT NOT NULL,
++    participant_jid TEXT NOT NULL,
++    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
++    CONSTRAINT muted_members_unique UNIQUE (user_id, group_jid, participant_jid)
++);
++
++COMMIT;
+diff --git a/src/commands/admin/desmute.ts b/src/commands/admin/desmute.ts
+new file mode 100644
+index 0000000..340a018
+--- /dev/null
++++ b/src/commands/admin/desmute.ts
+@@ -0,0 +1,55 @@
++import { jidNormalizedUser } from "@whiskeysockets/baileys";
++import type { Command } from "../types.js";
++import { exigirAdmin } from "../../utils/group.js";
++import { getTargetJid } from "../../utils/target.js";
++import { getCommandPrefix } from "../../database/settings.js";
++import { unmuteMember } from "../../database/muted-members.js";
++
++const desmute: Command = {
++    name: "desmute",
++    description: "Deixa um membro silenciado falar de novo",
++    usage: "desmute @membro",
++    category: "admin",
++    permission: "admin",
++    aliases: ["unmute"],
++
++    async execute(ctx) {
++        const { userId, reply, message } = ctx;
++        const prefix = await getCommandPrefix(userId);
++
++        const target = getTargetJid(message);
++        if (!target) {
++            return void await reply(
++                `Mencione ou responda a mensagem de quem deseja liberar.\n\nExemplo: ${prefix}desmute @membro`,
++            );
++        }
++
++        const g = await exigirAdmin(ctx);
++        if (!g) return;
++
++        const found = g.meta.participants.find((p) =>
++            [p.id, p.lid, p.phoneNumber].some(
++                (id) => id && jidNormalizedUser(id) === target,
++            ),
++        );
++        const identities = new Set<string>([target]);
++        for (const id of [found?.id, found?.lid, found?.phoneNumber]) {
++            if (id) identities.add(jidNormalizedUser(id));
++        }
++
++        let removed = false;
++        for (const identity of identities) {
++            removed = (await unmuteMember(userId, g.chat, identity)) || removed;
++        }
++
++        const mention = `@${target.split("@")[0]}`;
++        await reply(
++            removed
++                ? `🔊 ${mention} pode falar de novo.`
++                : `${mention} não está silenciado.`,
++            [target],
++        );
++    },
++};
++
++export default desmute;
+diff --git a/src/commands/admin/mutados.ts b/src/commands/admin/mutados.ts
+new file mode 100644
+index 0000000..345b446
+--- /dev/null
++++ b/src/commands/admin/mutados.ts
+@@ -0,0 +1,55 @@
++import { jidNormalizedUser } from "@whiskeysockets/baileys";
++import type { Command } from "../types.js";
++import { exigirAdmin } from "../../utils/group.js";
++import { getCommandPrefix } from "../../database/settings.js";
++import { listMutedMembers } from "../../database/muted-members.js";
++
++const mutados: Command = {
++    name: "mutados",
++    description: "Lista quem está silenciado no grupo",
++    category: "admin",
++    permission: "admin",
++    aliases: ["silenciados", "muted"],
++
++    async execute(ctx) {
++        const { userId, reply } = ctx;
++        const g = await exigirAdmin(ctx);
++        if (!g) return;
++
++        const stored = await listMutedMembers(userId, g.chat);
++
++        // Cada membro é guardado com número e LID; agrupamos por pessoa para
++        // listar cada um uma vez só, preferindo o número de telefone.
++        const people = new Map<string, string>();
++        for (const jid of stored) {
++            const found = g.meta.participants.find((p) =>
++                [p.id, p.lid, p.phoneNumber].some(
++                    (id) => id && jidNormalizedUser(id) === jid,
++                ),
++            );
++            const preferred = jidNormalizedUser(
++                found?.phoneNumber ?? found?.id ?? jid,
++            );
++            people.set(found ? jidNormalizedUser(found.id) : jid, preferred);
++        }
++
++        if (people.size === 0) {
++            return void await reply("🔊 Ninguém está silenciado neste grupo.");
++        }
++
++        const jids = [...people.values()];
++        const prefix = await getCommandPrefix(userId);
++        await reply(
++            [
++                `🔇 *Silenciados (${jids.length})*`,
++                "",
++                ...jids.map((jid) => `• @${jid.split("@")[0]}`),
++                "",
++                `Para liberar: ${prefix}desmute @membro`,
++            ].join("\n"),
++            jids,
++        );
++    },
++};
++
++export default mutados;
+diff --git a/src/commands/admin/mute.test.ts b/src/commands/admin/mute.test.ts
+new file mode 100644
+index 0000000..57b7de7
+--- /dev/null
++++ b/src/commands/admin/mute.test.ts
+@@ -0,0 +1,138 @@
++import { beforeEach, describe, expect, it, vi } from "vitest";
++import type { WAMessage, WASocket } from "@whiskeysockets/baileys";
++
++const db = vi.hoisted(() => ({
++    muteMember: vi.fn(),
++    unmuteMember: vi.fn(),
++    listMutedMembers: vi.fn(),
++}));
++vi.mock("../../database/muted-members.js", () => db);
++vi.mock("../../database/settings.js", () => ({
++    getCommandPrefix: async () => "/",
++}));
++
++import mute from "./mute.js";
++import desmute from "./desmute.js";
++import mutados from "./mutados.js";
++
++const GROUP = "1@g.us";
++const ADMIN = "10@s.whatsapp.net";
++const BOT = "99@s.whatsapp.net";
++const ALVO = "20@s.whatsapp.net";
++const ALVO_LID = "555@lid";
++
++const meta = {
++    participants: [
++        { id: ADMIN, admin: "admin" },
++        { id: BOT, admin: "admin" },
++        { id: ALVO_LID, lid: ALVO_LID, phoneNumber: ALVO, admin: null },
++        { id: "30@s.whatsapp.net", admin: "admin" },
++    ],
++};
++
++function ctx(text: string, info: object = {}, botAdmin = true) {
++    const replies: { text: string; mentions?: string[] }[] = [];
++    const [, ...args] = text.trim().split(/\s+/);
++    const participants = botAdmin
++        ? meta.participants
++        : meta.participants.map((p) => (p.id === BOT ? { ...p, admin: null } : p));
++    return {
++        replies,
++        ctx: {
++            sock: { user: { id: BOT }, groupSettingUpdate: vi.fn() } as unknown as WASocket,
++            userId: "u1",
++            jid: GROUP,
++            args,
++            message: {
++                key: { remoteJid: GROUP, participant: ADMIN, fromMe: false },
++                message: { extendedTextMessage: { text, contextInfo: info } },
++            } as WAMessage,
++            groupMeta: { participants } as never,
++            reply: async (t: string, mentions?: string[]) => {
++                replies.push({ text: t, mentions });
++            },
++        },
++    };
++}
++
++beforeEach(() => {
++    Object.values(db).forEach((fn) => fn.mockReset());
++});
++
++describe("/mute @membro", () => {
++    it("silencia pelo número e pelo LID do membro", async () => {
++        db.muteMember.mockResolvedValue(true);
++        const { ctx: c, replies } = ctx("/mute @x", { mentionedJid: [ALVO] });
++        await mute.execute(c);
++        const stored = db.muteMember.mock.calls.map((call) => call[2]).sort();
++        expect(stored).toEqual([ALVO, ALVO_LID].sort());
++        expect(replies[0]!.text).toContain("foi silenciado");
++        expect(replies[0]!.mentions).toEqual([ALVO]);
++    });
++
++    it("aceita resposta a uma mensagem em vez de menção", async () => {
++        db.muteMember.mockResolvedValue(true);
++        const { ctx: c } = ctx("/mute", { participant: ALVO });
++        await mute.execute(c);
++        expect(db.muteMember).toHaveBeenCalled();
++    });
++
++    it("avisa quando o membro já estava silenciado", async () => {
++        db.muteMember.mockResolvedValue(false);
++        const { ctx: c, replies } = ctx("/mute @x", { mentionedJid: [ALVO] });
++        await mute.execute(c);
++        expect(replies[0]!.text).toContain("já está silenciado");
++    });
++
++    it("recusa admins e o próprio bot", async () => {
++        const a = ctx("/mute @x", { mentionedJid: ["30@s.whatsapp.net"] });
++        await mute.execute(a.ctx);
++        expect(a.replies[0]!.text).toContain("admin");
++        const b = ctx("/mute @x", { mentionedJid: [BOT] });
++        await mute.execute(b.ctx);
++        expect(db.muteMember).not.toHaveBeenCalled();
++    });
++
++    it("exige que o bot seja admin e que haja alvo", async () => {
++        const a = ctx("/mute @x", { mentionedJid: [ALVO] }, false);
++        await mute.execute(a.ctx);
++        expect(a.replies[0]!.text).toContain("Preciso ser admin");
++        const b = ctx("/mute");
++        await mute.execute(b.ctx);
++        expect(b.replies[0]!.text).toContain("Mencione");
++        expect(db.muteMember).not.toHaveBeenCalled();
++    });
++
++    it("mantém /mute on|off para fechar e abrir o grupo", async () => {
++        const { ctx: c, replies } = ctx("/mute on");
++        await mute.execute(c);
++        expect(c.sock.groupSettingUpdate).toHaveBeenCalledWith(GROUP, "announcement");
++        expect(replies[0]!.text).toContain("Só admins podem falar");
++        expect(db.muteMember).not.toHaveBeenCalled();
++    });
++});
++
++describe("/desmute e /mutados", () => {
++    it("libera o membro por todas as identidades", async () => {
++        db.unmuteMember.mockResolvedValue(true);
++        const { ctx: c, replies } = ctx("/desmute @x", { mentionedJid: [ALVO] });
++        await desmute.execute(c);
++        expect(db.unmuteMember).toHaveBeenCalledTimes(2);
++        expect(replies[0]!.text).toContain("pode falar de novo");
++    });
++
++    it("lista cada pessoa uma vez, com menção", async () => {
++        db.listMutedMembers.mockResolvedValue([ALVO, ALVO_LID]);
++        const { ctx: c, replies } = ctx("/mutados");
++        await mutados.execute(c);
++        expect(replies[0]!.text).toContain("Silenciados (1)");
++        expect(replies[0]!.mentions).toEqual([ALVO]);
++    });
++
++    it("informa quando ninguém está silenciado", async () => {
++        db.listMutedMembers.mockResolvedValue([]);
++        const { ctx: c, replies } = ctx("/mutados");
++        await mutados.execute(c);
++        expect(replies[0]!.text).toContain("Ninguém está silenciado");
++    });
++});
+diff --git a/src/commands/admin/mute.ts b/src/commands/admin/mute.ts
+index a152085..52ba853 100644
+--- a/src/commands/admin/mute.ts
++++ b/src/commands/admin/mute.ts
+@@ -1,35 +1,86 @@
+ // mute.ts
++import { jidNormalizedUser } from "@whiskeysockets/baileys";
+ import type { Command } from "../types.js";
+ import { exigirAdmin } from "../../utils/group.js";
++import { getTargetJid } from "../../utils/target.js";
+ import { getCommandPrefix } from "../../database/settings.js";
+-
++import { muteMember } from "../../database/muted-members.js";
+ 
+ const mute: Command = {
+     name: "mute",
+-    description: "Fecha ou abre o grupo",
++    description:
++        "Apaga tudo que um membro enviar (/mute @membro) ou fecha/abre o grupo (/mute on|off)",
++    usage: "mute @membro | mute on | mute off",
+     category: "admin",
+     permission: "admin",
+     aliases: [],
+ 
+-
+     async execute(ctx) {
+-        const { sock, args, userId, reply } = ctx;
++        const { sock, args, userId, reply, message } = ctx;
+         const opcao = args[0]?.toLowerCase();
+         const prefix = await getCommandPrefix(userId);
+ 
++        // Uso anterior do comando: fecha ou abre o grupo para todos.
++        if (opcao === "on" || opcao === "off") {
++            const g = await exigirAdmin(ctx);
++            if (!g) return;
++            if (!g.botAdmin) return void await reply("Preciso ser admin do grupo.");
+ 
+-        if (opcao !== "on" && opcao !== "off") return void await reply(`Use: ${prefix}mute on | off`);
++            await sock.groupSettingUpdate(g.chat, opcao === "on" ? "announcement" : "not_announcement");
++            await reply(opcao === "on" ? "🔇 Só admins podem falar." : "🔊 Grupo liberado.");
++            return;
++        }
+ 
++        const target = getTargetJid(message);
++        if (!target) {
++            await reply(
++                `Mencione ou responda a mensagem de quem deseja silenciar.\n\nExemplo: ${prefix}mute @membro\n` +
++                `Para fechar o grupo para todos: ${prefix}mute on`,
++            );
++            return;
++        }
+ 
+         const g = await exigirAdmin(ctx);
+         if (!g) return;
+-        if (!g.botAdmin) return void await reply("Preciso ser admin do grupo.");
++        if (!g.botAdmin) {
++            return void await reply("Preciso ser admin do grupo para apagar as mensagens.");
++        }
++
++        const found = g.meta.participants.find((p) =>
++            [p.id, p.lid, p.phoneNumber].some(
++                (id) => id && jidNormalizedUser(id) === target,
++            ),
++        );
++        if (found?.admin) {
++            return void await reply("Não posso silenciar um admin do grupo.");
++        }
+ 
++        // Guardamos todas as identidades do membro (número e LID) para o
++        // silêncio valer não importa como o WhatsApp o identifique.
++        const identities = new Set<string>([target]);
++        for (const id of [found?.id, found?.lid, found?.phoneNumber]) {
++            if (id) identities.add(jidNormalizedUser(id));
++        }
++        const botIds = [sock.user?.id, (sock.user as { lid?: string } | undefined)?.lid]
++            .filter((id): id is string => !!id)
++            .map((id) => jidNormalizedUser(id));
++        if (botIds.some((id) => identities.has(id))) {
++            return void await reply("Não posso silenciar a mim mesmo.");
++        }
+ 
+-        await sock.groupSettingUpdate(g.chat, opcao === "on" ? "announcement" : "not_announcement");
+-        await reply(opcao === "on" ? "🔇 Só admins podem falar." : "🔊 Grupo liberado.");
++        let added = false;
++        for (const identity of identities) {
++            added = (await muteMember(userId, g.chat, identity)) || added;
++        }
++
++        const mention = `@${target.split("@")[0]}`;
++        await reply(
++            added
++                ? `🔇 ${mention} foi silenciado. Tudo que enviar será apagado.\n\nPara liberar: ${prefix}desmute @membro`
++                : `${mention} já está silenciado.`,
++            [target],
++        );
+     },
+ };
+ 
+-
+ export default mute;
+diff --git a/src/database/muted-members.ts b/src/database/muted-members.ts
+new file mode 100644
+index 0000000..d766de1
+--- /dev/null
++++ b/src/database/muted-members.ts
+@@ -0,0 +1,89 @@
++import { pool } from "./index.js";
++
++// Cache por (bot, grupo): o handler consulta a cada mensagem do grupo, então a
++// lista fica em memória e só é recarregada depois de mute/desmute.
++const cache = new Map<string, Set<string>>();
++
++const cacheKey = (userId: string, groupJid: string) => `${userId}|${groupJid}`;
++
++function assertUser(userId: string) {
++    if (!userId?.trim()) {
++        throw new Error("[MUTE] userId inválido.");
++    }
++}
++
++export async function listMutedMembers(
++    userId: string,
++    groupJid: string,
++): Promise<string[]> {
++    assertUser(userId);
++
++    const result = await pool.query<{ participant_jid: string }>(
++        `SELECT participant_jid
++         FROM muted_members
++         WHERE user_id = $1 AND group_jid = $2
++         ORDER BY created_at ASC`,
++        [userId, groupJid],
++    );
++
++    const jids = result.rows.map((row) => row.participant_jid);
++    cache.set(cacheKey(userId, groupJid), new Set(jids));
++    return jids;
++}
++
++/** Retorna false se o membro já estava silenciado. */
++export async function muteMember(
++    userId: string,
++    groupJid: string,
++    participantJid: string,
++): Promise<boolean> {
++    assertUser(userId);
++
++    const result = await pool.query(
++        `INSERT INTO muted_members (user_id, group_jid, participant_jid)
++         VALUES ($1, $2, $3)
++         ON CONFLICT (user_id, group_jid, participant_jid) DO NOTHING`,
++        [userId, groupJid, participantJid],
++    );
++
++    cache.delete(cacheKey(userId, groupJid));
++    return (result.rowCount ?? 0) > 0;
++}
++
++/** Retorna false se o membro não estava silenciado. */
++export async function unmuteMember(
++    userId: string,
++    groupJid: string,
++    participantJid: string,
++): Promise<boolean> {
++    assertUser(userId);
++
++    const result = await pool.query(
++        `DELETE FROM muted_members
++         WHERE user_id = $1 AND group_jid = $2 AND participant_jid = $3`,
++        [userId, groupJid, participantJid],
++    );
++
++    cache.delete(cacheKey(userId, groupJid));
++    return (result.rowCount ?? 0) > 0;
++}
++
++/**
++ * Diz se algum dos JIDs do remetente está silenciado. O WhatsApp pode mandar o
++ * mesmo membro como número ou como LID, por isso recebe todos os candidatos.
++ */
++export async function isAnyMuted(
++    userId: string,
++    groupJid: string,
++    senderJids: string[],
++): Promise<boolean> {
++    assertUser(userId);
++
++    const key = cacheKey(userId, groupJid);
++    let muted = cache.get(key);
++    if (!muted) {
++        await listMutedMembers(userId, groupJid);
++        muted = cache.get(key);
++    }
++    return senderJids.some((jid) => muted?.has(jid));
++}
+diff --git a/src/handlers/messages.ts b/src/handlers/messages.ts
+index 4b32d12..0d17037 100644
+--- a/src/handlers/messages.ts
++++ b/src/handlers/messages.ts
+@@ -4,13 +4,14 @@ import type {
+     WAMessage,
+ } from "@whiskeysockets/baileys";
+ 
+-import { getSenderJid, isGroupAdmin } from "./permissions.js";
++import { getSenderJid, getSenderJids, isGroupAdmin } from "./permissions.js";
+ import { getCommand } from "../commands/index.js";
+ import { logActivityEvent } from "../database/activity.js";
+ import { isDashboardGroupActive } from "../database/groups.js";
+ import { getCommandPrefix } from "../database/settings.js";
+ import { registerGroupMessage } from "../database/ranking.js";
+ import { getGroupSettings } from "../database/group-settings.js";
++import { isAnyMuted } from "../database/muted-members.js";
+ 
+ import { handleAntiLink, handleAntiSpam } from "./moderation.js";
+ 
+@@ -212,6 +213,18 @@ export async function handleMessages(
+         return;
+     }
+ 
++    // MEMBROS SILENCIADOS (/mute): apagar tudo que enviarem
++    if (!message.key.fromMe) {
++        try {
++            if (await isAnyMuted(userId, jid, getSenderJids(message, sock))) {
++                await sock.sendMessage(jid, { delete: message.key });
++                return;
++            }
++        } catch (error) {
++            console.error("[MUTE] Erro ao apagar mensagem de silenciado:", error);
++        }
++    }
++
+     // ANTI-SPAM
+     const wasSpam = await handleAntiSpam(
+         sock,
+diff --git a/src/utils/target.ts b/src/utils/target.ts
+new file mode 100644
+index 0000000..8ca7435
+--- /dev/null
++++ b/src/utils/target.ts
+@@ -0,0 +1,11 @@
++import { jidNormalizedUser, type WAMessage } from "@whiskeysockets/baileys";
++
++/**
++ * Membro-alvo de um comando: o primeiro mencionado ou, sem menção, o autor da
++ * mensagem respondida. Devolve o JID normalizado.
++ */
++export function getTargetJid(message: WAMessage): string | null {
++    const info = message.message?.extendedTextMessage?.contextInfo;
++    const target = info?.mentionedJid?.[0] ?? info?.participant;
++    return target ? jidNormalizedUser(target) : null;
++}
+-- 
+2.43.0
+
