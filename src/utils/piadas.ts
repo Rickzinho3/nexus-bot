@@ -65,3 +65,7 @@ const piadas = [
 export const getJokeById = (index: number): string => {
     return piadas[index];
 }
+
+export const getJokesListLength = (): number => {
+  return piadas.length - 1;
+}
