@@ -141,7 +141,7 @@ export const menu: Command = {
             const lines = [
                 `Bem-vindo(a) ao menu do bot *${botName}:*`,
                 "",
-                `Ajude o Orbit a continuar crescendo, mande ${prefix}donate <valor>.`,
+                `Ajude o Orbit a continuar crescendo, mande *${prefix}donate <valor>*.`,
                 "",
                 "*Os mais usados* 👇",
                 `🖼️ *${prefix}sticker | ${prefix}s* - Na legenda de uma foto e vira *figurinha*`,
@@ -179,7 +179,7 @@ export const menu: Command = {
 
         if (!category) {
             await reply(
-                "❌ Categoria não encontrada.\n\nUse *.menu* para consultar as categorias disponíveis.",
+          `     ❌ Categoria não encontrada.\nUse *${prefix}menu* para consultar as categorias disponíveis.`,
             );
             return;
         }
