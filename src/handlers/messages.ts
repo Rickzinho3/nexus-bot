@@ -4,13 +4,14 @@ import type {
     WAMessage,
 } from "@whiskeysockets/baileys";
 
-import { getSenderJid, isGroupAdmin } from "./permissions.js";
+import { getSenderJid, getSenderJids, isGroupAdmin } from "./permissions.js";
 import { getCommand } from "../commands/index.js";
 import { logActivityEvent } from "../database/activity.js";
 import { isDashboardGroupActive } from "../database/groups.js";
 import { getCommandPrefix } from "../database/settings.js";
 import { registerGroupMessage } from "../database/ranking.js";
 import { getGroupSettings } from "../database/group-settings.js";
+import { isAnyMuted } from "../database/muted-members.js";
 
 import { handleAntiLink, handleAntiSpam } from "./moderation.js";
 
@@ -210,6 +211,18 @@ export async function handleMessages(
         );
 
         return;
+    }
+
+    // MEMBROS SILENCIADOS (/mute): apagar tudo que enviarem
+    if (!message.key.fromMe) {
+        try {
+            if (await isAnyMuted(userId, jid, getSenderJids(message, sock))) {
+                await sock.sendMessage(jid, { delete: message.key });
+                return;
+            }
+        } catch (error) {
+            console.error("[MUTE] Erro ao apagar mensagem de silenciado:", error);
+        }
     }
 
     // ANTI-SPAM

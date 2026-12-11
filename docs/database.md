@@ -26,6 +26,7 @@ execução. Em produção, faça backup e execute uma migration por vez.
 | `warning_records` | Histórico de advertências por participante. |
 | `activity_logs` | Eventos exibidos no dashboard. |
 | `group_message_stats` | Ranking de mensagens por grupo. |
+| `muted_members` | Membros silenciados por `/mute`, cujas mensagens o bot apaga. |
 | `bot_status` | Estado online/offline e último heartbeat. |
 | `whatsapp_sessions` | Estado persistido de cada sessão. |
 | `whatsapp_auth_state` | Estado Baileys criptografado da sessão. |

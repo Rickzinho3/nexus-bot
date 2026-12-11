@@ -7,7 +7,7 @@
 | `admin` | Admin (`admin`) ou criador (`superadmin`) do grupo. O número do bot também conta como admin. |
 | `public` | Qualquer participante (ou comandos sem `permission`). |
 
-Não existe mais validação de dono do bot: não há nível `owner`, nem variável `ADMIN_NUMBER`. Os comandos de administração (`.ban`, `.warn`, `.unwarn`, `.warnings`, `.group`, `.members`, `.users`, `.tagall`, `.mute`, `.promote`, `.demote`) exigem apenas ser admin ou criador do grupo.
+Não existe mais validação de dono do bot: não há nível `owner`, nem variável `ADMIN_NUMBER`. Os comandos de administração (`.ban`, `.warn`, `.unwarn`, `.warnings`, `.group`, `.members`, `.users`, `.tagall`, `.mute`, `.desmute`, `.mutados`, `.promote`, `.demote`) exigem apenas ser admin ou criador do grupo.
 
 ## Como testar
 
