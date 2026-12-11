@@ -231,6 +231,14 @@ export async function handleQuizResponse(
             quoted: message
         });
 
+        await sendButtonsMessage(sock, jid, {
+            text:
+                `Parabéns, @${participantJid.split("@")[0]} 🎉\n\n` +
+                `Você acertou a resposta: *${game.correctAnswer}*.` +
+                `\n+${GAME_POINTS} pontos`,
+            buttons: [quickReplyButton('/quiz', 'Jogar novamente')],
+        })
+
         return true;
     }
 
