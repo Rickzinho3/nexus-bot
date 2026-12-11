@@ -1,4 +1,4 @@
-import type { Command } from "../../types/command.js";
+import type { Command } from "../types.js";
 import { startForcaGame } from "../../games/forca.js";
 
 const command: Command = {
