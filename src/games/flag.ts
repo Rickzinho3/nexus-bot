@@ -203,11 +203,13 @@ export async function handleFlagResponse(
         activeGames.delete(gameKey);
         clearGameTimers(game);
 
+        const finalPoints = attemptsUsed === 0 ? 2 : 1;
+
         await addGamePoints(
             userId,
             jid,
             participantJid,
-            GAME_POINTS,
+            finalPoints,
             participantName,
         );
 
@@ -215,7 +217,7 @@ export async function handleFlagResponse(
             text:
                 `Parabéns, @${participantJid.split("@")[0]} 🎉\n\n` +
                 `Você acertou a bandeira de *${game.correctCountryName}*.` +
-                `\n+${GAME_POINTS} pontos`,
+                `\n+${finalPoints} ${finalPoints === 1 ? "ponto" : "pontos"}`,
             mentions: [participantJid],
         }, {
             quoted: message
