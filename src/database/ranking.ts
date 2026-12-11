@@ -52,7 +52,6 @@ export async function getTopGroupMembers(
             participant_jid AS "participantJid",
             participant_name AS "participantName",
             message_count AS "messageCount",
-            game_points AS "gamePoints"
          FROM group_message_stats
          WHERE user_id = $1
            AND group_jid = $2

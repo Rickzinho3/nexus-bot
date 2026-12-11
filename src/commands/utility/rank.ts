@@ -34,7 +34,7 @@ const rank: Command = {
                 const participant = member.participantJid.split("@")[0];
 
                 lines.push(
-                    `${medals[index]} @${participant} - ${Number(member.messageCount).toLocaleString("pt-BR")} mensagens | ${member.gamePoints} pontos`,
+                    `${medals[index]} @${participant} - ${Number(member.messageCount).toLocaleString("pt-BR")} mensagens`,
                 );
             });
 
