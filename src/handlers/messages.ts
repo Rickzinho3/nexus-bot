@@ -226,7 +226,7 @@ export async function handleMessages(
     }
 
     // Inicia uma nova partida a partir do botão
-    if(buttonId?.includes("game_quiz")) {
+    if(buttonId?.includes("quiz_game")) {
         startQuizGame(sock, userId, jid, message)
     }
 
