@@ -9,10 +9,8 @@ import { formatDuration } from "../../utils/duration.js";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { title } from "node:process";
 
-
-function getBotVersion(): string {
+export function getBotVersion(): string {
     try {
         const packageJsonPath = join(
             dirname(fileURLToPath(import.meta.url)),
