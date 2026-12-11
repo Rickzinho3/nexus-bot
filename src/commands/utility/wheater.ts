@@ -22,7 +22,7 @@ const clima: Command = {
         }
 
         try {
-            const geocoding_res = await fetch(`http://api.openweathermap.org/geo/1.0/direct?q=${city_name}&limit=5&appid=${API_KEY}`);
+            const geocoding_res = await fetch(`http://api.openweathermap.org/geo/1.0/direct?q=${encodeURIComponent(city_name)}&limit=5&appid=${API_KEY}`);
 
             if (!geocoding_res.ok){
                 throw new Error('Erro ao buscar localização.');
