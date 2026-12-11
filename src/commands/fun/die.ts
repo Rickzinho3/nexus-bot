@@ -1,4 +1,3 @@
-import { text } from "node:stream/consumers";
 import { Command } from "../types.js";
 import randomNumber from "../../utils/randomNumber.js";
 
