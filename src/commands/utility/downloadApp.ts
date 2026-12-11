@@ -1,5 +1,6 @@
 import { sendButtonsMessage, urlButton } from "../../utils/buttons.ts/buttons.js";
 import type { Command } from "../types.js";
+import { getBotVersion } from "./help.js";
 
 const app: Command = {
     name: "app",
@@ -9,7 +10,7 @@ const app: Command = {
 
     async execute({ sock, jid, message }) {
         await sendButtonsMessage(sock, jid, {
-            text: "Nova versão Orbit V3.0.0 já disponível!\n\nAcesse e baixe 👇",
+            text: `Nova versão Orbit V${getBotVersion()} já disponível!\n\nAcesse e baixe 👇`,
             buttons: [urlButton("Baixar Orbit", "https://bot-orbit.space/download")],
             quoted: message,
         })
