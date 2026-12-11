@@ -16,7 +16,7 @@ import { isAnyMuted } from "../database/muted-members.js";
 import { handleAntiLink, handleAntiSpam } from "./moderation.js";
 
 import { handleFlagResponse } from "../games/flag.js";
-import { handleQuizResponse } from "../games/quiz.js";
+import { handleQuizResponse, startQuizGame } from "../games/quiz.js";
 import { handleMatematicaResponse } from "../games/matematica.js";
 import { handleForcaMessage } from "../games/forca.js";
 // import { getButtonReplyId } from "baileys-buttons";
@@ -86,18 +86,6 @@ async function recordRankingMessage(
         console.error("[RANKING] Erro ao registrar mensagem:", error);
     }
 }
-// // Flag game
-// function getButtonResponseId(message: WAMessage): string | null {
-//     const content = message.message;
-//     if (!content) return null;
-
-//     return (
-//         content.buttonsResponseMessage?.selectedButtonId ??
-//         content.templateButtonReplyMessage?.selectedId ??
-//         content.listResponseMessage?.singleSelectReply?.selectedRowId ??
-//         null
-//     );
-// }
 
 export async function handleMessages(
     sock: WASocket,
@@ -235,6 +223,11 @@ export async function handleMessages(
         );
 
         return;
+    }
+
+    // Inicia uma nova partida a partir do botão
+    if(buttonId?.includes("game_quiz")) {
+        startQuizGame(sock, userId, jid, message)
     }
 
     // RESPOSTAS DO JOGO DE MATEMÁTICA
