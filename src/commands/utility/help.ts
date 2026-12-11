@@ -38,10 +38,6 @@ const categories = {
         title: "🖼️ Figurinhas",
         values: ["figurinhas"],
     },
-    brincadeiras: {
-        title: "🎉 Brincadeiras",
-        values: ["brincadeiras"],
-    },
     jogos: {
         title: "🎮 Jogos",
         values: ["jogos"],
