@@ -47,7 +47,7 @@ const flag: Command = {
     name: "flag",
     description: "Adivinhe a bandeira",
     category: "jogos",
-    usage: "/flag",
+    usage: "flag",
     aliases: ["bandeira"],
 
     async execute({ sock, userId, jid, message }) {
