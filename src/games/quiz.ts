@@ -233,7 +233,7 @@ export async function handleQuizResponse(
 
         await sendButtonsMessage(sock, jid, {
             text:
-                'Jogar novamente',
+                'Jogar novamente?',
             buttons: [quickReplyButton('quiz_game', 'Nova rodada')],
         })
 

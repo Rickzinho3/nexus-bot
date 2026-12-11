@@ -238,7 +238,6 @@ export async function handleMessages(
         startFlagGame(sock, userId, jid, message)
     }
 
-    // Matemática
     if(buttonId?.includes("mtm_facil")) {
         startMatematicaGame(sock, userId, jid, message, 'facil')
     }
