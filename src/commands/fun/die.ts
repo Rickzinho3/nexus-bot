@@ -8,8 +8,9 @@ const die: Command = {
     description: "Rola um dado de 6 lados",
     category: "brincadeiras",
     usage: "dado",
+    aliases: ['die'],
     
-    async execute({ sock, jid, userId, message, reply }){
+    async execute({ reply }){
         const chosenNumber: number = values[randomNumber(0, 5)];
 
         await reply(
