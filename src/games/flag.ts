@@ -114,7 +114,8 @@ export async function startFlagGame(
         await sendButtonsMessage(sock, jid, {
             text:
                 `A bandeira escolhida é: ${game.correctCountryFlag}\n\n` +
-                "O primeiro a acertar ganha a rodada.",
+                "O primeiro a acertar ganha a rodada." +
+                "\nAcertar com 1 tentativa restante dará apenas 1 ponto.",
             buttons: shuffledOptions.map((index) =>
                 quickReplyButton(
                     `flag:${gameId}:${getFlagID(index)}`,
