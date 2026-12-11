@@ -15,10 +15,10 @@ import { isAnyMuted } from "../database/muted-members.js";
 
 import { handleAntiLink, handleAntiSpam } from "./moderation.js";
 
-import { handleFlagResponse } from "../games/flag.js";
+import { handleFlagResponse, startFlagGame } from "../games/flag.js";
 import { handleQuizResponse, startQuizGame } from "../games/quiz.js";
-import { handleMatematicaResponse } from "../games/matematica.js";
-import { handleForcaMessage } from "../games/forca.js";
+import { handleMatematicaResponse, startMatematicaGame } from "../games/matematica.js";
+import { handleForcaMessage, startForcaGame } from "../games/forca.js";
 // import { getButtonReplyId } from "baileys-buttons";
 
 function getButtonResponseId(message: WAMessage["message"]): string | null {
@@ -228,6 +228,27 @@ export async function handleMessages(
     // Inicia uma nova partida a partir do botão
     if(buttonId?.includes("quiz_game")) {
         startQuizGame(sock, userId, jid, message)
+    }
+
+    if(buttonId?.includes("forca_game")) {
+        startForcaGame(sock, userId, jid, message)
+    }
+
+    if(buttonId?.includes("flag_game")) {
+        startFlagGame(sock, userId, jid, message)
+    }
+
+    // Matemática
+    if(buttonId?.includes("mtm_facil")) {
+        startMatematicaGame(sock, userId, jid, message, 'facil')
+    }
+
+    if(buttonId?.includes("mtm_medio")) {
+        startMatematicaGame(sock, userId, jid, message, 'medio')
+    }
+
+    if(buttonId?.includes("mtm_dificil")) {
+        startMatematicaGame(sock, userId, jid, message, 'dificil')
     }
 
     // RESPOSTAS DO JOGO DE MATEMÁTICA

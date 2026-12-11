@@ -10,6 +10,7 @@ import {
     type ForcaDifficulty,
     type ForcaWord,
 } from "./forca-words.js";
+import { quickReplyButton, sendButtonsMessage } from "../utils/buttons.ts/buttons.js";
 
 // Jogo da forca: a dificuldade da palavra é sorteada a cada partida
 // (pools internos fácil/médio/difícil) e nunca é exibida. Os jogadores
@@ -314,6 +315,12 @@ async function winForcaGame(
         },
         { quoted: message },
     );
+    
+    await sendButtonsMessage(sock, jid, {
+        text:
+            'Jogar novamente?',
+        buttons: [quickReplyButton('forca_game', 'Nova rodada')],
+    })
 }
 
 /**

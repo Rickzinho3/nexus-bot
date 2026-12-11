@@ -240,6 +240,12 @@ export async function handleFlagResponse(
             quoted: message
         });
 
+        await sendButtonsMessage(sock, jid, {
+            text:
+                'Jogar novamente',
+            buttons: [quickReplyButton('flag_game', 'Nova rodada')],
+        })
+
         return true;
     }
 

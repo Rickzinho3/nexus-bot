@@ -654,6 +654,12 @@ export async function handleMatematicaResponse(
             quoted: message
         });
 
+        await sendButtonsMessage(sock, jid, {
+            text:
+                'Jogar novamente?',
+            buttons: [quickReplyButton('mtm_facil', 'Fácil'), quickReplyButton('mtm_medio', 'Médio'), quickReplyButton('mtm_dificil', 'Difícil')],
+        })
+
         return true;
     }
 
