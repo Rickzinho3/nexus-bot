@@ -8,6 +8,7 @@ const tagall: Command = {
     description: "Menciona todos do grupo",
     category: "admin",
     permission: "admin",
+    usage: 'tagall <mensagem>',
     aliases: [],
 
 

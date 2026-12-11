@@ -8,6 +8,7 @@ const demote: Command = {
     description: "Remove o cargo de admin de um membro",
     category: "admin",
     permission: "admin",
+    usage: 'demote @membro',
     aliases: [],
 
 

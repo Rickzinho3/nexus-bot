@@ -8,6 +8,7 @@ const promote: Command = {
     description: "Promove um membro a admin",
     category: "admin",
     permission: "admin",
+    usage: 'promote @membro',
     aliases: [],
 
 

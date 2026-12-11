@@ -84,6 +84,7 @@ export const menu: Command = {
     description: "Exibe o menu de comandos.",
     category: "utility",
     aliases: ["help", "ajuda"],
+    usage: 'menu <categoria>',
     async execute({ userId, jid, args, reply, message, sock }) {
         const allCommands = getAllCommands();
 

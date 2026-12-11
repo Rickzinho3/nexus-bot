@@ -15,6 +15,7 @@ const ttp: Command = {
     name: "brat",
     description: "Cria figurinha de texto estilo brat",
     category: "figurinhas",
+    usage: 'brat <texto>',
     aliases: ["ttp"],
 
     async execute({ sock, message, args, userId, reply }) {

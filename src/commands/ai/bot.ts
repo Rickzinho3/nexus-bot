@@ -38,6 +38,7 @@ const bot: Command = {
     description: "Converse e faça perguntas ao bot",
     category: "ai",
     aliases: ["gemini", "ai"],
+    usage: 'bot <pergunta | mensagem>',
     permission: "public",
 
     async execute({ args, message, userId, reply }) {

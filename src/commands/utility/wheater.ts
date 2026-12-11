@@ -6,7 +6,7 @@ const clima: Command = {
     name: 'clima',
     description: 'Exibe o clima atual da cidade',
     category: 'utility',
-    usage: 'clima',
+    usage: 'clima <cidade>',
 
     async execute({ sock, message, args, reply }){
         const city_name = args.join(" ");

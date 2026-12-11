@@ -7,6 +7,7 @@ const unwarn: Command = {
     description: "Remove a advertência mais recente de um membro.",
     category: "admin",
     aliases: ["removewarn"],
+    usage: 'unwarn @membro',
     permission: "admin",
 
     async execute({ userId, jid, message, reply }) {
