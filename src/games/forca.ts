@@ -307,8 +307,7 @@ async function winForcaGame(
         jid,
         {
             text:
-                formatForcaBoard(game, false) +
-                `\n\n🎉 *Parabéns, @${participantJid.split("@")[0]}!*\n\n` +
+                `\n\n*Parabéns, @${participantJid.split("@")[0]} 🎉*\n\n` +
                 `Você acertou a palavra: *${game.entry.word.toUpperCase()}*\n` +
                 `+${points} pontos`,
             mentions: [participantJid],
