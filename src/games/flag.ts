@@ -11,6 +11,7 @@ import {
     getFlagID,
     getFlagName,
     getFlagsLength,
+    getFlagContinents
 } from "../utils/flags.js";
 import randomNumber from "../utils/randomNumber.js";
 import { addGamePoints } from "../database/ranking.js";
@@ -25,6 +26,7 @@ interface FlagGame {
     correctCountryId: string;
     correctCountryName: string;
     correctCountryFlag: string;
+    correctCountryContinents: string[];
     active: boolean;
     attempts: Map<string, number>;
     hintTimeout?: ReturnType<typeof setTimeout>;
@@ -58,17 +60,15 @@ function clearGameTimers(game: FlagGame): void {
     }
 }
 
-function getCountryHint(countryName: string): string {
-    const letters = [...countryName].filter((char) =>
-        /\p{L}/u.test(char),
-    );
+function getCountryHint(continents: string[]): string {
+    if (continents.length > 1) {
+        return (
+            `Dica: este país possui território em dois continentes: ` +
+            `*${continents.join(" e ")}*.`
+        );
+    }
 
-    const firstLetter = letters[0] ?? "?";
-
-    return (
-        `Dica: começa com *${firstLetter.toLocaleUpperCase("pt-BR")}* ` +
-        `e tem *${letters.length} letras*.`
-    );
+    return `Dica: fica no continente da *${continents[0]}*.`;
 }
 
 export async function startFlagGame(
@@ -101,6 +101,7 @@ export async function startFlagGame(
         correctCountryId: getFlagID(correctOption),
         correctCountryName: getFlagName(correctOption),
         correctCountryFlag: getFlag(correctOption),
+        correctCountryContinents: getFlagContinents(correctOption),
         active: true,
         attempts: new Map(),
     };
@@ -131,7 +132,7 @@ export async function startFlagGame(
 
             try {
                 await sock.sendMessage(jid, {
-                    text: getCountryHint(game.correctCountryName),
+                    text: getCountryHint(game.correctCountryContinents),
                 });
             } catch (error) {
                 console.error("[FLAG] Erro ao enviar dica:", error);
