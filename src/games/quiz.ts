@@ -164,6 +164,12 @@ export async function startQuizGame(
                         `A resposta era *${game.correctAnswer}*.\n\n` +
                         "Mais sorte na próxima rodada!",
                 });
+
+                await sendButtonsMessage(sock, jid, {
+                    text:
+                        'Jogar novamente?'        ,
+                    buttons: [quickReplyButton('quiz_game', 'Nova rodada')],
+                })
             } catch (error) {
                 console.error("[QUIZ] Erro ao encerrar partida:", error);
             }

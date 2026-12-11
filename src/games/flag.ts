@@ -178,6 +178,12 @@ export async function startFlagGame(
                         `*${game.correctCountryName}*.\n\n` +
                         "Mais sorte na próxima rodada!",
                 });
+
+                await sendButtonsMessage(sock, jid, {
+                    text:
+                        'Jogar novamente?',
+                    buttons: [quickReplyButton('flag_game', 'Nova rodada')],
+                })
             } catch (error) {
                 console.error("[FLAG] Erro ao encerrar partida:", error);
             }

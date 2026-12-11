@@ -577,6 +577,12 @@ export async function startMatematicaGame(
                         `${challenge.expression} = *${challenge.answer}*.\n\n` +
                         "Mais sorte na próxima rodada!",
                 });
+
+                await sendButtonsMessage(sock, jid, {
+                    text:
+                        'Jogar novamente?',
+                    buttons: [quickReplyButton('mtm_facil', 'Fácil'), quickReplyButton('mtm_medio', 'Médio'), quickReplyButton('mtm_dificil', 'Difícil')],
+                })
             } catch (error) {
                 console.error(
                     "[MATEMATICA] Erro ao encerrar partida:",

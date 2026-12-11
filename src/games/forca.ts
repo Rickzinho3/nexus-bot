@@ -436,6 +436,12 @@ export async function handleForcaMessage(
                 { quoted: message },
             );
 
+            await sendButtonsMessage(sock, jid, {
+                text:
+                    'Jogar novamente?',
+                buttons: [quickReplyButton('forca_game', 'Nova rodada')],
+            })
+
             return true;
         }
     }
