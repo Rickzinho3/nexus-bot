@@ -27,6 +27,14 @@ import { randomBytes } from "node:crypto";
 const AUDIO_STICKER_TAG = 1074; // Message.audioStickerMessage (campo 134)
 const STICKER_AUDIO_TAG = 210; // StickerMessage.audioMessage (campo 26)
 
+/**
+ * Duração máxima da figurinha animada, em segundos. O áudio é cortado
+ * um pouco abaixo disso (ver sticker.ts): se o Ogg/Opus ficar mais
+ * longo que a animação, o WhatsApp mostra o botão de reproduzir mas
+ * dá erro ao tocar.
+ */
+export const MAX_SOUND_STICKER_SECONDS = 6;
+
 let patched = false;
 
 export function ensureSoundStickerProto(): void {
@@ -104,6 +112,12 @@ export async function sendSoundSticker(
     seconds: number,
 ): Promise<void> {
     ensureSoundStickerProto();
+
+    // Nunca declarar duração maior que o teto da animação.
+    seconds = Math.min(
+        MAX_SOUND_STICKER_SECONDS,
+        Math.max(1, Math.floor(seconds)),
+    );
 
     const upload = sock.waUploadToServer;
 

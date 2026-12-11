@@ -12,7 +12,10 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { getCommandPrefix } from "../../database/settings.js";
-import { sendSoundSticker } from "../../utils/sound-sticker.js";
+import {
+    MAX_SOUND_STICKER_SECONDS,
+    sendSoundSticker,
+} from "../../utils/sound-sticker.js";
 
 const require = createRequire(import.meta.url);
 const ffmpegPath: string | null = require("ffmpeg-static");
@@ -97,13 +100,18 @@ function parseFfmpegSeconds(stderr: string): number {
     const last = matches[matches.length - 1];
 
     if (!last) {
-        return 6;
+        return MAX_SOUND_STICKER_SECONDS;
     }
 
     const seconds =
         Number(last[1]) * 3600 + Number(last[2]) * 60 + Number(last[3]);
 
-    return Math.min(6, Math.max(1, Math.ceil(seconds)));
+    // Arredonda pra baixo: declarar duração maior que a do arquivo
+    // faz o WhatsApp dar erro ao reproduzir o áudio.
+    return Math.min(
+        MAX_SOUND_STICKER_SECONDS,
+        Math.max(1, Math.floor(seconds)),
+    );
 }
 
 interface AnimatedSticker {
@@ -130,6 +138,7 @@ async function createAnimatedSticker(
     const inputPath = path.join(tempDirectory, "input.mp4");
     const outputPath = path.join(tempDirectory, "output.webp");
     const audioPath = path.join(tempDirectory, "output.ogg");
+    const audioTempPath = path.join(tempDirectory, "audio-temp.ogg");
 
     try {
         await writeFile(inputPath, input);
@@ -137,7 +146,7 @@ async function createAnimatedSticker(
         await runFfmpeg([
             "-y",
             "-i", inputPath,
-            "-t", "6",
+            "-t", String(MAX_SOUND_STICKER_SECONDS),
             "-vf",
             "fps=12,scale=512:512:force_original_aspect_ratio=decrease:flags=lanczos,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000",
             "-loop", "0",
@@ -150,17 +159,32 @@ async function createAnimatedSticker(
 
         const webp = await readFile(outputPath);
 
-        // Figurinha com som: extrai o áudio do vídeo em Ogg/Opus, no
-        // mesmo corte de 6s da animação. Vídeo sem trilha de áudio (ou
-        // qualquer falha aqui) cai pra figurinha animada comum.
+        // Figurinha com som: extrai o áudio do vídeo em Ogg/Opus.
+        // O corte fica 0,1s abaixo da animação porque o Opus sai com
+        // uns milissegundos a mais que o nominal, e áudio mais longo
+        // que a figurinha faz o WhatsApp dar erro ao reproduzir.
+        // A codificação em duas passadas (estéreo 64k -> mono 32k) é
+        // o formato que toca de forma confiável no cliente.
+        // Vídeo sem trilha de áudio (ou qualquer falha aqui) cai pra
+        // figurinha animada comum.
         let audio: AnimatedSticker["audio"] = null;
         try {
-            const stderr = await runFfmpeg([
+            await runFfmpeg([
                 "-y",
                 "-i", inputPath,
-                "-t", "6",
+                "-t", String(MAX_SOUND_STICKER_SECONDS - 0.1),
                 "-vn",
                 "-map", "0:a:0",
+                "-c:a", "libopus",
+                "-b:a", "64k",
+                "-ac", "2",
+                "-ar", "48000",
+                audioTempPath,
+            ]);
+
+            const stderr = await runFfmpeg([
+                "-y",
+                "-i", audioTempPath,
                 "-c:a", "libopus",
                 "-b:a", "32k",
                 "-ac", "1",
