@@ -17,6 +17,8 @@ import { handleAntiLink, handleAntiSpam } from "./moderation.js";
 
 import { handleFlagResponse } from "../games/flag.js";
 import { handleQuizResponse } from "../games/quiz.js";
+import { handleMatematicaResponse } from "../games/matematica.js";
+import { handleForcaMessage } from "../games/forca.js";
 // import { getButtonReplyId } from "baileys-buttons";
 
 function getButtonResponseId(message: WAMessage["message"]): string | null {
@@ -235,6 +237,27 @@ export async function handleMessages(
         return;
     }
 
+    // RESPOSTAS DO JOGO DE MATEMÁTICA
+    if (buttonId?.startsWith("matematica:")) {
+        console.log("[MATEMATICA] Identidade do participante:", {
+            participant: message.key.participant,
+            participantAlt: message.key.participantAlt,
+            senderResolved: getSenderJid(message, sock),
+        });
+
+        await handleMatematicaResponse(
+            sock,
+            userId,
+            message,
+            jid,
+            message.key.participant ?? getSenderJid(message, sock),
+            buttonId,
+            participantName,
+        );
+
+        return;
+    }
+
     // MEMBROS SILENCIADOS (/mute): apagar tudo que enviarem
     if (!message.key.fromMe) {
         try {
@@ -281,6 +304,23 @@ export async function handleMessages(
 
     // IGNORAR MENSAGENS SEM PREFIXO
     if (!text.startsWith(prefix)) {
+        // CHUTES DO JOGO DA FORCA: só com partida ativa no grupo, uma
+        // letra só ou a palavra-alvo viram chute; o resto é conversa
+        // normal. A captura entra depois da moderação (mute,
+        // anti-spam e anti-link) e da contagem no ranking, e só para
+        // mensagens sem prefixo de comando e que não são do bot.
+        if (!message.key.fromMe) {
+            await handleForcaMessage(
+                sock,
+                userId,
+                message,
+                jid,
+                message.key.participant ?? getSenderJid(message, sock),
+                text,
+                participantName,
+            );
+        }
+
         await recordMessageProcessed(
             userId,
             jid,
