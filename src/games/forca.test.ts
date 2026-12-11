@@ -43,7 +43,7 @@ type SockMock = ReturnType<typeof makeSock>;
 
 function sentTexts(sock: SockMock): string[] {
     return (
-        sock.sendMessage.mock.calls as Array<
+        sock.sendMessage.mock.calls as unknown as Array<
             [string, { text: string }, unknown?]
         >
     ).map((call) => call[1].text);
