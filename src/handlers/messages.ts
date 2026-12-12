@@ -20,6 +20,10 @@ import { handleQuizResponse, startQuizGame } from "../games/quiz.js";
 import { handleMatematicaResponse, startMatematicaGame } from "../games/matematica.js";
 import { handleForcaMessage, startForcaGame } from "../games/forca.js";
 import { handleVodResponse } from "../fun/vod.js";
+import {
+    handleVelhaMessage,
+    handleVelhaPlayAgain,
+} from "../games/velha.js";
 // import { getButtonReplyId } from "baileys-buttons";
 
 function getButtonResponseId(message: WAMessage["message"]): string | null {
@@ -244,6 +248,24 @@ export async function handleMessages(
         return;
     }
 
+    // BOTÃO JOGAR NOVAMENTE DO JOGO DA VELHA (mesmos dois jogadores)
+    if (buttonId?.startsWith("velha:")) {
+        await handleVelhaPlayAgain(
+            sock,
+            userId,
+            message,
+            jid,
+            [
+                message.key.participant,
+                message.key.participantAlt,
+                ...getSenderJids(message, sock),
+            ].filter((participant): participant is string => !!participant),
+            buttonId,
+        );
+
+        return;
+    }
+
     // Inicia uma nova partida a partir do botão
     if(buttonId?.includes("quiz_game")) {
         startQuizGame(sock, userId, jid, message)
@@ -341,7 +363,25 @@ export async function handleMessages(
         // normal. A captura entra depois da moderação (mute,
         // anti-spam e anti-link) e da contagem no ranking, e só para
         // mensagens sem prefixo de comando e que não são do bot.
-        if (!message.key.fromMe) {
+        // JOGADA DO JOGO DA VELHA: número da casa (1-9) de quem está
+        // na vez. Vale também fromMe quando o dono do número do bot é
+        // um dos jogadores; as mensagens do próprio bot nunca são só
+        // um número, então não viram jogada.
+        const handledVelha = await handleVelhaMessage(
+            sock,
+            userId,
+            message,
+            jid,
+            [
+                message.key.participant,
+                message.key.participantAlt,
+                ...getSenderJids(message, sock),
+            ].filter((participant): participant is string => !!participant),
+            text,
+            participantName,
+        );
+
+        if (!handledVelha && !message.key.fromMe) {
             await handleForcaMessage(
                 sock,
                 userId,
