@@ -21,19 +21,22 @@ const ppt: Command= {
 
         if(user_choice === bot_choice) {
             await reply(
-                `Você jogou ${user_choice}\n\nO bot jogou ${bot_choice}\n\nDeu empate!`
+                `Você jogou *${user_choice}*.\n\nO bot jogou *${bot_choice}*.\n\nDeu empate!`
             );
             return;
         }
 
-        if(user_choice === 'pedra' && bot_choice === 'papel') user_win = false;
+        if(user_choice === 'tesoura' && bot_choice === 'papel') user_win = true;
         if(user_choice === 'pedra' && bot_choice === 'tesoura') user_win = true;
-
         if(user_choice === 'papel' && bot_choice === 'pedra') user_win = true;
+
+        if(user_choice === 'pedra' && bot_choice === 'papel') user_win = false;
         if(user_choice === 'papel' && bot_choice === 'tesoura') user_win = false;
+        if(user_choice === 'tesoura' && bot_choice === 'pedra') user_win = false;
+
 
         await reply(
-            `Você jogou: ${user_choice}.\n\nO bot jogou ${bot_choice}.\n\n` +
+            `Você jogou *${user_choice}*.\n\nO bot jogou *${bot_choice}*.\n\n` +
             `${user_win ? 'Jogador ganhou!' : 'O bot ganhou!'}`
         )
     }
