@@ -65,18 +65,33 @@ const imagem: Command = {
             });
 
             if (!response.ok) {
+                const errorBody = await response.text().catch(() => "");
                 console.error(
                     `[IMAGE] Pollinations respondeu ${response.status}:`,
-                    await response.text().catch(() => ""),
+                    errorBody,
                 );
+
+                // A API devolve um código legível (ex.: KEY_BUDGET_EXHAUSTED,
+                // INSUFFICIENT_BALANCE, QUEST_POLLEN_RESTRICTED). Mostrar o
+                // código na resposta ajuda a diagnosticar sem abrir os logs.
+                let errorCode = "";
+                try {
+                    const parsed = JSON.parse(errorBody) as {
+                        error?: { code?: string };
+                    };
+                    errorCode = parsed.error?.code ?? "";
+                } catch {
+                    // Corpo não-JSON: segue sem código.
+                }
+                const codeSuffix = errorCode ? ` (${errorCode})` : "";
 
                 if (response.status === 401 || response.status === 403) {
                     await reply(
-                        "❌ A chave de geração de imagens está inválida. Avise o administrador do bot.",
+                        `❌ A chave de geração de imagens está inválida. Avise o administrador do bot.${codeSuffix}`,
                     );
                 } else if (response.status === 402) {
                     await reply(
-                        "❌ Os créditos de geração de imagens acabaram. Tente de novo mais tarde.",
+                        `❌ Os créditos de geração de imagens acabaram. Tente de novo mais tarde.${codeSuffix}`,
                     );
                 } else if (response.status === 429) {
                     await reply(
