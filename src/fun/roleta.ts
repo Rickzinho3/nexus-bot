@@ -19,8 +19,7 @@ export function roletaMessage(participantJid: string, bang: boolean): string {
     if (bang) {
         return (
             `🔫 *Roleta-russa*\n\n${mention} puxou o gatilho...\n\n` +
-            "💥 *BANG!* A bala estava na câmara! 😵\n\n" +
-            "É só brincadeira, ninguém foi removido do grupo."
+            "💥 *BANG!* A bala estava na câmara! 😵\n\n"
         );
     }
 
