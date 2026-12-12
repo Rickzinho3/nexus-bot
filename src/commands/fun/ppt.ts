@@ -11,37 +11,37 @@ const ppt: Command= {
     usage: 'ppt <pedra | papel | tesoura>',
 
     async execute({ args, reply }) {
-        const user_choice = args[0];
-        const user_choice_to_index = user_choice === 'pedra' ? 0 : user_choice === 'papel' ? 1 : 2
+        const userChoice = args[0];
+        const userChoiceToIndex = userChoice === 'pedra' ? 0 : userChoice === 'papel' ? 1 : 2
 
         const index = randomNumber(0, 2);
-        const bot_choice = opcoes[index];
-        let user_win: boolean = false;
+        const botChoice = opcoes[index];
+        let userWin: boolean = false;
 
-        if(!opcoes.includes(user_choice)) {
+        if(!opcoes.includes(userChoice)) {
             await reply("Escolha uma opção entre pedra, papel ou tesoura.")
             return;
         }
 
-        if(user_choice === bot_choice) {
+        if(userChoice === botChoice) {
             await reply(
-                `Você jogou *${user_choice}* ${icons[user_choice_to_index]}.\n\nO bot jogou *${bot_choice}* ${icons[index]}.\n\nDeu empate!`
+                `Você jogou *${userChoice}* ${icons[userChoiceToIndex]}.\n\nO bot jogou *${botChoice}* ${icons[index]}.\n\nDeu empate!`
             );
             return;
         }
 
-        if(user_choice === 'tesoura' && bot_choice === 'papel') user_win = true;
-        if(user_choice === 'pedra' && bot_choice === 'tesoura') user_win = true;
-        if(user_choice === 'papel' && bot_choice === 'pedra') user_win = true;
+        if(userChoice === 'tesoura' && botChoice === 'papel') userWin = true;
+        if(userChoice === 'pedra' && botChoice === 'tesoura') userWin = true;
+        if(userChoice === 'papel' && botChoice === 'pedra') userWin = true;
 
-        if(user_choice === 'pedra' && bot_choice === 'papel') user_win = false;
-        if(user_choice === 'papel' && bot_choice === 'tesoura') user_win = false;
-        if(user_choice === 'tesoura' && bot_choice === 'pedra') user_win = false;
+        if(userChoice === 'pedra' && botChoice === 'papel') userWin = false;
+        if(userChoice === 'papel' && botChoice === 'tesoura') userWin = false;
+        if(userChoice === 'tesoura' && botChoice === 'pedra') userWin = false;
 
 
         await reply(
-            `Você jogou *${user_choice}* ${icons[user_choice_to_index]}.\n\nO bot jogou *${bot_choice}* ${icons[index]}.\n\n` +
-            `${user_win ? 'Jogador ganhou!' : 'O bot ganhou!'}`
+            `Você jogou *${userChoice}* ${icons[userChoiceToIndex]}.\n\nO bot jogou *${botChoice}* ${icons[index]}.\n\n` +
+            `${userWin ? 'Jogador ganhou!' : 'O bot ganhou!'}`
         )
     }
 }
