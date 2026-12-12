@@ -13,7 +13,13 @@ vi.mock("../utils/buttons.ts/buttons.js", () => ({
     sendButtonsMessage,
 }));
 
-import { roletaMessage, spinRoleta } from "./roleta.js";
+import {
+    parseRoletaChoice,
+    roletaMessage,
+    roletaUsageMessage,
+    spinRoleta,
+} from "./roleta.js";
+import { canonicalParticipantJid } from "./participants.js";
 import { shipMessage, shipPercentage, shipPhrase } from "./ship.js";
 import {
     DESAFIO_CHALLENGES,
@@ -90,16 +96,40 @@ function makeMarriageStore(): MarriageStore & { marriages: Marriage[] } {
 }
 
 describe("roleta", () => {
-    it("sorteia bang em 1 de 6 e clique vazio nas outras", () => {
-        expect(spinRoleta(() => 1)).toBe(true);
-        expect(spinRoleta(() => 2)).toBe(false);
-        expect(spinRoleta(() => 6)).toBe(false);
+    it("só aceita número de câmara de 1 a 6", () => {
+        expect(parseRoletaChoice(["1"])).toBe(1);
+        expect(parseRoletaChoice(["3"])).toBe(3);
+        expect(parseRoletaChoice(["6"])).toBe(6);
+        // Sem número, fora do intervalo ou inválido: null, e o comando
+        // responde com a instrução em vez de ficar em silêncio.
+        expect(parseRoletaChoice([])).toBeNull();
+        expect(parseRoletaChoice(["7"])).toBeNull();
+        expect(parseRoletaChoice(["0"])).toBeNull();
+        expect(parseRoletaChoice(["-1"])).toBeNull();
+        expect(parseRoletaChoice(["abc"])).toBeNull();
+        expect(parseRoletaChoice(["3.5"])).toBeNull();
+        expect(parseRoletaChoice(["3", "4"])).toBeNull();
     });
 
-    it("mensagens das duas saídas mencionam quem jogou", () => {
-        expect(roletaMessage(ana, true)).toContain("*BANG!*");
-        expect(roletaMessage(ana, true)).toContain("@5511111111111");
-        expect(roletaMessage(ana, false)).toContain("*Clique!*");
+    it("instrução sem número usa o prefixo real", () => {
+        expect(roletaUsageMessage("/")).toContain("câmara de 1 a 6");
+        expect(roletaUsageMessage("/")).toContain("/roleta 3");
+        expect(roletaUsageMessage(".")).toContain(".roleta 3");
+    });
+
+    it("bang só quando a bala está na câmara escolhida", () => {
+        expect(spinRoleta(3, () => 3)).toBe(true);
+        expect(spinRoleta(3, () => 1)).toBe(false);
+        expect(spinRoleta(3, () => 6)).toBe(false);
+        expect(spinRoleta(1, () => 1)).toBe(true);
+    });
+
+    it("mensagens das duas saídas mencionam quem jogou e a câmara", () => {
+        expect(roletaMessage(ana, true, 3)).toContain("*BANG!*");
+        expect(roletaMessage(ana, true, 3)).toContain("@5511111111111");
+        expect(roletaMessage(ana, true, 3)).toContain("câmara 3");
+        expect(roletaMessage(ana, false, 3)).toContain("*Clique!*");
+        expect(roletaMessage(ana, false, 3)).toContain("câmara 3");
     });
 });
 
@@ -123,6 +153,42 @@ describe("ship", () => {
         const { text, percentage } = shipMessage(ana, bruno);
         expect(text).toContain(`*${percentage}%*`);
         expect(text).toContain("@5511111111111 + @5522222222222");
+    });
+
+    it("mesma porcentagem nos dois sentidos, com LID e número misturados", () => {
+        // Cenário do Henrique: quem manda chega com o número
+        // (participantAlt) e quem é mencionado chega como LID. Sem
+        // canonicalizar, Ana→Bruno e Bruno→Ana davam porcentagens
+        // diferentes para o mesmo par.
+        const anaLid = "111111111111111@lid";
+        const brunoLid = "222222222222222@lid";
+        const participants = [
+            { id: anaLid, lid: anaLid, phoneNumber: ana },
+            { id: brunoLid, lid: brunoLid, phoneNumber: bruno },
+        ];
+
+        // Ana manda /ship @bruno: remetente número, mencionado LID.
+        const anaSends = shipPercentage(
+            canonicalParticipantJid(ana, participants, [ana, anaLid]),
+            canonicalParticipantJid(brunoLid, participants),
+        );
+        // Bruno manda /ship @ana: remetente número, mencionado LID.
+        const brunoSends = shipPercentage(
+            canonicalParticipantJid(bruno, participants, [bruno, brunoLid]),
+            canonicalParticipantJid(anaLid, participants),
+        );
+
+        expect(anaSends).toBe(brunoSends);
+        expect(anaSends).toBe(shipPercentage(ana, bruno));
+        expect(canonicalParticipantJid(anaLid, participants)).toBe(ana);
+        expect(canonicalParticipantJid(brunoLid, participants)).toBe(bruno);
+        // Com duas menções em LID, em qualquer ordem, também canonicaliza.
+        expect(
+            shipPercentage(
+                canonicalParticipantJid(brunoLid, participants),
+                canonicalParticipantJid(anaLid, participants),
+            ),
+        ).toBe(anaSends);
     });
 });
 
@@ -301,11 +367,14 @@ describe("vod", () => {
             string,
             {
                 text: string;
+                mentions?: string[];
                 buttons: { id: string; displayText: string }[];
             },
         ];
-        const { text, buttons } = call[2];
+        const { text, mentions, buttons } = call[2];
         expect(text).toContain("A garrafa girou e parou em");
+        // A menção vai junto para o WhatsApp mostrar o nome, não @numero.
+        expect(mentions).toEqual([ana]);
         expect(buttons.map((button) => button.displayText)).toEqual([
             "Verdade",
             "Desafio",

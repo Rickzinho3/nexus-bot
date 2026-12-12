@@ -3,6 +3,9 @@
  *
  * A porcentagem é determinística para o mesmo par (hash dos dois JIDs,
  * ordem não importa): não dá para repetir o comando até sair 100%.
+ * Os JIDs precisam vir canonicalizados (número, não LID) — ver
+ * canonicalParticipantJid em participants.ts; senão o mesmo par dá
+ * porcentagens diferentes dependendo de quem manda o comando.
  */
 export function shipPercentage(firstJid: string, secondJid: string): number {
     const pair = [firstJid, secondJid].sort().join("|");
