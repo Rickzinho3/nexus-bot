@@ -1,55 +1,124 @@
-// import type { Command } from "../types.js";
-// import { GoogleGenAI } from "@google/genai";
-// import fs from "node:fs/promises";
-// import path from "node:path";
+import type { Command } from "../types.js";
+import { getCommandPrefix } from "../../database/settings.js";
 
-// const ai = new GoogleGenAI({
-//     apiKey: process.env.GEMINI_API_KEY,
-// });
+/**
+ * Geração de imagens via Pollinations (gen.pollinations.ai), com chave.
+ *
+ * O Gemini não tem nível gratuito pra imagem na API, por isso o código
+ * antigo ficou comentado. Aqui a chave fica em POLLINATIONS_API_KEY
+ * (criar em enter.pollinations.ai, login com GitHub; os créditos
+ * gratuitos vêm das quests da plataforma).
+ *
+ * Modelo: FLUX.1 Schnell, o mais barato do catálogo (0,002 pollen por
+ * imagem, ~US$ 0,002) e sem logo. Pra trocar, é só mudar a constante:
+ * o padrão da API é "tongyi-mai/z-image-turbo" (0,004 pollen/imagem).
+ */
+const MODEL = "black-forest-labs/flux.1-schnell";
 
-// const imagem: Command = {
-//     name: "imagem",
-//     description: "Gera imagens usando inteligência artificial.",
-//     category: "utility",
-//     aliases: ["image", "img", "desenhar"],
+const imagem: Command = {
+    name: "imagem",
+    description: "Gera imagens usando inteligência artificial.",
+    usage: "imagem <descrição>",
+    category: "ai",
+    aliases: ["image", "img", "desenhar"],
 
-//     async execute({ sock, jid, args, reply }) {
-//         const prompt = args.join(" ");
+    async execute({ sock, jid, userId, args, reply }) {
+        const prompt = args.join(" ").trim();
 
-//         if (!prompt) {
-//             await reply(
-//                 "🖼️ Descreva a imagem que deseja gerar.\n\nExemplo: .imagem um gato astronauta na lua"
-//             );
-//             return;
-//         }
+        if (!prompt) {
+            const prefix = await getCommandPrefix(userId);
+            await reply(
+                `🖼️ Descreva a imagem que deseja gerar.\n\nExemplo: ${prefix}imagem um gato astronauta na lua`,
+            );
+            return;
+        }
 
-//         await reply("🎨 Estou criando sua imagem... Aguarde um momento.");
+        const apiKey = process.env.POLLINATIONS_API_KEY;
+        if (!apiKey) {
+            console.error(
+                "[IMAGE] POLLINATIONS_API_KEY não configurada no ambiente.",
+            );
+            await reply(
+                "❌ A geração de imagens não está configurada no momento.",
+            );
+            return;
+        }
 
-//         try {
-//             const interaction = await ai.interactions.create({
-//                 model: "gemini-nano-banana-2.1",
-//                 input: prompt,
-//             });
+        await reply("🎨 Estou criando sua imagem... Aguarde um momento.");
 
-//             const generatedImage = interaction.output_image;
+        try {
+            const params = new URLSearchParams({
+                model: MODEL,
+                width: "1024",
+                height: "1024",
+                // Seed aleatória: o mesmo prompt gera uma imagem nova.
+                seed: String(Math.floor(Math.random() * 1_000_000)),
+                safe: "true",
+            });
+            const url =
+                `https://gen.pollinations.ai/image/${encodeURIComponent(prompt)}` +
+                `?${params.toString()}`;
 
-//             if (!generatedImage?.data) {
-//                 await reply("❌ Não consegui gerar essa imagem.");
-//                 return;
-//             }
+            const response = await fetch(url, {
+                headers: { Authorization: `Bearer ${apiKey}` },
+                signal: AbortSignal.timeout(90_000),
+            });
 
-//             const buffer = Buffer.from(generatedImage.data, "base64");
+            if (!response.ok) {
+                console.error(
+                    `[IMAGE] Pollinations respondeu ${response.status}:`,
+                    await response.text().catch(() => ""),
+                );
 
-//             await sock.sendMessage(jid, {
-//                 image: buffer,
-//                 caption: `🎨 *Imagem gerada pelo Nexus Bot*\n\n📝 ${prompt}`,
-//             });
+                if (response.status === 401 || response.status === 403) {
+                    await reply(
+                        "❌ A chave de geração de imagens está inválida. Avise o administrador do bot.",
+                    );
+                } else if (response.status === 402) {
+                    await reply(
+                        "❌ Os créditos de geração de imagens acabaram. Tente de novo mais tarde.",
+                    );
+                } else if (response.status === 429) {
+                    await reply(
+                        "⏳ Muitas imagens sendo geradas agora. Tente de novo em instantes.",
+                    );
+                } else {
+                    await reply("❌ Não consegui gerar essa imagem.");
+                }
+                return;
+            }
 
-//         } catch (error) {
-//             console.error("[IMAGE] Erro ao gerar imagem:", error);
-//             await reply("❌ Ocorreu um erro ao gerar a imagem.");
-//         }
-//     },
-// };
+            const contentType = response.headers.get("content-type") ?? "";
+            if (!contentType.startsWith("image/")) {
+                console.error(
+                    `[IMAGE] Resposta inesperada do Pollinations: ${contentType}`,
+                );
+                await reply("❌ Não consegui gerar essa imagem.");
+                return;
+            }
 
-// export default imagem;
+            const buffer = Buffer.from(await response.arrayBuffer());
+
+            await sock.sendMessage(jid, {
+                image: buffer,
+                caption: `🎨 *Imagem gerada pelo Nexus Bot*\n\n📝 ${prompt}`,
+            });
+        } catch (error) {
+            console.error("[IMAGE] Erro ao gerar imagem:", error);
+
+            if (
+                error instanceof Error &&
+                (error.name === "TimeoutError" || error.name === "AbortError")
+            ) {
+                await reply(
+                    "⏳ A geração demorou demais e foi cancelada. Tente de novo.",
+                );
+                return;
+            }
+
+            await reply("❌ Ocorreu um erro ao gerar a imagem.");
+        }
+    },
+};
+
+export default imagem;
