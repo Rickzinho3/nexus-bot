@@ -91,7 +91,7 @@ const larp: Command = {
     name: 'larp',
     description: 'Larpa o membro mencionado',
     usage: 'larp @membro',
-    category: 'brincaderias',
+    category: 'brincadeiras',
     aliases: ['larpar'],
 
     async execute({ userId, message, reply, args }){
@@ -112,8 +112,8 @@ const larp: Command = {
 
         await reply(
             "🎭 ANÁLISE DE LARP" +
-            `👤 Alvo: ${mention(targetJid)}` +
-            `👀 ${theme}` +
+            `\n👤 Alvo: ${mention(targetJid)}` +
+            `\n👀 ${theme}` +
             `\n\n📊 Larp: ${larp}`
         )
     }
