@@ -102,6 +102,7 @@ export async function startVodRound(
     try {
         await sendButtonsMessage(sock, groupJid, {
             text: vodStartMessage(chosen.mentionJid),
+            mentions: [chosen.mentionJid],
             buttons: [
                 quickReplyButton(`vod:${round.id}:verdade`, "Verdade"),
                 quickReplyButton(`vod:${round.id}:desafio`, "Desafio"),
