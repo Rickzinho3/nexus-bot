@@ -2,6 +2,7 @@ import randomNumber from "../../utils/randomNumber.js";
 import { Command } from "../types.js";
 
 const opcoes: string[] = ['pedra', 'papel', 'tesoura'];
+const icons = ['🪨', '📃', '✂️'];
 
 const ppt: Command= {
     name: 'ppt',
@@ -11,7 +12,10 @@ const ppt: Command= {
 
     async execute({ args, reply }) {
         const user_choice = args[0];
-        const bot_choice = opcoes[randomNumber(0, 2)];
+        const user_choice_to_index = user_choice === 'pedra' ? 0 : user_choice === 'papel' ? 1 : 2
+
+        const index = randomNumber(0, 2);
+        const bot_choice = opcoes[index];
         let user_win: boolean = false;
 
         if(!opcoes.includes(user_choice)) {
@@ -36,7 +40,7 @@ const ppt: Command= {
 
 
         await reply(
-            `Você jogou *${user_choice}*.\n\nO bot jogou *${bot_choice}*.\n\n` +
+            `Você jogou *${user_choice}* ${icons[user_choice_to_index]}.\n\nO bot jogou *${bot_choice}* ${icons[index]}.\n\n` +
             `${user_win ? 'Jogador ganhou!' : 'O bot ganhou!'}`
         )
     }
