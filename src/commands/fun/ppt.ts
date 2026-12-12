@@ -5,8 +5,8 @@ const opcoes: string[] = ['pedra', 'papel', 'tesoura'] as const;
 const icons = ['🪨', '📃', '✂️'];
 
 const vence: Record<string, string> = {
-    pedra: 'papel',
-    papel: 'tesoura',
+    pedra: 'tesoura',
+    papel: 'pedra',
     tesoura: 'papel'
 }
 
