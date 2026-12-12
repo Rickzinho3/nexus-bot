@@ -106,8 +106,8 @@ const larp: Command = {
             return;
         }
 
-        const theme = larpThemes[randomNumber(0, larpThemes.length)];
-        const larp = theme.larps[randomNumber(0, theme.larps.length)];
+        const theme = larpThemes[Math.floor(Math.random() * larpThemes.length)];
+        const frase = theme.larps[Math.floor(Math.random() * theme.larps.length)];
 
         await reply(
             "🎭 ANÁLISE DE LARP" +
