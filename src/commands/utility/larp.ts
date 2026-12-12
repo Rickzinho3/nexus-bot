@@ -106,15 +106,15 @@ const larp: Command = {
             return;
         }
 
-        const larps = larpThemes[randomNumber(0, larpThemes.length)];
-        const theme = larps.title[randomNumber(0, larpThemes.length)];
-        const larp = larps.larps[randomNumber(0, larps.larps.length)];
+        const theme = larpThemes[randomNumber(0, larpThemes.length)];
+        const larp = theme.larps[randomNumber(0, theme.larps.length)];
 
         await reply(
             "🎭 ANÁLISE DE LARP" +
             `\n👤 Alvo: ${mention(targetJid)}` +
-            `\n👀 ${theme}` +
-            `\n\n📊 Larp: ${larp}`
+            `\n👀 ${theme.title}` +
+            `\n\n📊 Larp: ${larp}`,
+            [targetJid]
         )
     }
 }
