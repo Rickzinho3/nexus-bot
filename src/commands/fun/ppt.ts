@@ -25,7 +25,7 @@ const ppt: Command= {
 
         if(user_choice === bot_choice) {
             await reply(
-                `Você jogou *${user_choice}*.\n\nO bot jogou *${bot_choice}*.\n\nDeu empate!`
+                `Você jogou *${user_choice}* ${icons[user_choice_to_index]}.\n\nO bot jogou *${bot_choice}* ${icons[index]}.\n\nDeu empate!`
             );
             return;
         }
