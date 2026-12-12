@@ -113,7 +113,7 @@ const larp: Command = {
             "🎭 ANÁLISE DE LARP" +
             `\n👤 Alvo: ${mention(targetJid)}` +
             `\n👀 ${theme.title}` +
-            `\n\n📊 Larp: ${larp}`,
+            `\n\n📊 Larp: ${frase}`,
             [targetJid]
         )
     }
