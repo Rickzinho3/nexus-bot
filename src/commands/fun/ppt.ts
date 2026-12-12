@@ -1,7 +1,7 @@
 import randomNumber from "../../utils/randomNumber.js";
 import { Command } from "../types.js";
 
-const opcoes: string[] = ['pedra', 'papel', 'tesoura'] as const;
+const opcoes = ['pedra', 'papel', 'tesoura'] as const;
 const icons = ['🪨', '📃', '✂️'];
 
 const vence: Record<string, string> = {
