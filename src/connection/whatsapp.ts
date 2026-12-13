@@ -103,6 +103,13 @@ export function getWhatsAppSocket(userId: string): WASocket | undefined {
     return sessions.get(userId)?.sock;
 }
 
+/** Usuários com conexão do WhatsApp aberta agora (para o heartbeat). */
+export function getConnectedUserIds(): string[] {
+    return [...sessions.values()]
+        .filter((runtime) => runtime.connectedAt)
+        .map((runtime) => runtime.userId);
+}
+
 export function getWhatsAppQr(userId: string): string | undefined {
     const runtime = sessions.get(userId);
     if (

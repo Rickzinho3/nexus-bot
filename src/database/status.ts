@@ -73,3 +73,18 @@ export async function getBotStatusDetails(userId: string): Promise<{
 
     return result.rows[0];
 }
+
+/**
+ * Heartbeat: renova last_seen de quem está online, sem mudar o status.
+ * O painel usa last_seen velho (>3 min) com status online para detectar
+ * que o processo morreu/pausou (ele não consegue avisar a própria morte)
+ * e disparar o push "Bot offline".
+ */
+export async function touchBotHeartbeat(userId: string): Promise<void> {
+    if (!userId?.trim()) return;
+    await pool.query(
+        `UPDATE bot_status SET last_seen = NOW()
+        WHERE user_id = $1 AND status = 'online'`,
+        [userId],
+    );
+}

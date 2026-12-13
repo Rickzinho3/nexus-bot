@@ -246,6 +246,10 @@ interface ConnectionPushState {
     openedInProcess: boolean;
     /** Quando caiu (transitório ou final), para medir o tempo off-line. */
     offlineSince?: number;
+    /** Última queda foi final (manual/loggedOut/esgotado): a próxima
+     * abertura sempre avisa "conectado", mesmo se voltar em <2 min —
+     * quem desconectou de propósito e reconectou espera o aviso. */
+    finalDisconnect?: boolean;
 }
 
 const connectionStates = new Map<string, ConnectionPushState>();
@@ -276,16 +280,23 @@ export function noteWhatsAppOpen(
     const now = Date.now();
     const firstOpenInProcess = !state.openedInProcess;
     const offlineSince = state.offlineSince;
+    const afterFinalDisconnect = state.finalDisconnect === true;
     state.openedInProcess = true;
     state.offlineSince = undefined;
+    state.finalDisconnect = false;
 
-    if (options.isNewLogin) {
+    if (options.isNewLogin || afterFinalDisconnect) {
         notifyPush(
             userId,
             "whatsapp_connection",
             "WhatsApp conectado",
             "Seu WhatsApp foi conectado ao Orbit.",
-            connectionWindowKey("connected"),
+            // Chave pelo início da queda: reconectar de novo depois de
+            // outra desconexão avisa de novo, sem a janela de 10 min
+            // engolir o segundo aviso.
+            offlineSince
+                ? `connected:${offlineSince}`
+                : connectionWindowKey("connected"),
         );
         return;
     }
@@ -340,6 +351,7 @@ export function noteWhatsAppFinalDisconnect(
     // Nunca chegou a conectar neste processo (ex.: desistiu no QR):
     // não é "desconectado", então não notifica.
     if (!wasConnected && !state.openedInProcess) return;
+    state.finalDisconnect = true;
 
     if (reason === "reconnect_exhausted") {
         notifyPush(
