@@ -49,10 +49,16 @@ async function ensureIntegrationsTable(): Promise<void> {
                     provider TEXT NOT NULL,
                     account_email TEXT,
                     refresh_token TEXT,
+                    permissions JSONB,
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                     UNIQUE (user_id, provider)
                 )`,
+            )
+            .then(() =>
+                pool.query(
+                    `ALTER TABLE integrations ADD COLUMN IF NOT EXISTS permissions JSONB`,
+                ),
             )
             .then(() => undefined)
             .catch((error) => {
@@ -63,19 +69,46 @@ async function ensureIntegrationsTable(): Promise<void> {
     await tableReady;
 }
 
-async function getRefreshToken(userId: string): Promise<string | null> {
+interface ReadPermissions {
+    sharing: boolean;
+    calendars: boolean;
+    events: boolean;
+    availability: boolean;
+}
+
+function normalizePermissions(value: unknown): ReadPermissions {
+    const raw =
+        value && typeof value === "object"
+            ? (value as Record<string, unknown>)
+            : {};
+    return {
+        sharing: raw.sharing !== false,
+        calendars: raw.calendars !== false,
+        events: raw.events !== false,
+        availability: raw.availability !== false,
+    };
+}
+
+async function getIntegration(
+    userId: string,
+): Promise<{ refreshToken: string; permissions: ReadPermissions } | null> {
     await ensureIntegrationsTable();
-    const result = await pool.query<{ refresh_token: string | null }>(
-        `SELECT refresh_token
+    const result = await pool.query<{
+        refresh_token: string | null;
+        permissions: unknown;
+    }>(
+        `SELECT refresh_token, permissions
            FROM integrations
           WHERE user_id = $1 AND provider = 'google_calendar'
           LIMIT 1`,
         [userId],
     );
     const token = result.rows[0]?.refresh_token;
-    return typeof token === "string" && token.trim().length > 0
-        ? token
-        : null;
+    if (typeof token !== "string" || token.trim().length === 0) return null;
+    return {
+        refreshToken: token,
+        permissions: normalizePermissions(result.rows[0]?.permissions),
+    };
 }
 
 function isValidTimezone(timezone: string): boolean {
@@ -267,7 +300,7 @@ function cleanText(value: string | undefined, maxLength: number): string {
         : cleaned;
 }
 
-function formatEventLine(event: CalendarEvent, timezone: string): string {
+function formatEventLine(event: CalendarEvent, timezone: string, showAvailability = true): string {
     const title = cleanText(event.summary, 120) || "(sem título)";
     const location = cleanText(event.location, 80);
     const locationSuffix = location ? ` (📍 ${location})` : "";
@@ -285,6 +318,7 @@ function formatEventLine(event: CalendarEvent, timezone: string): string {
     }
 
     if (event.start?.dateTime) {
+        if (!showAvailability) return `• ${title}${locationSuffix}`;
         const startTime = formatTime(event.start.dateTime, timezone);
         if (!event.end?.dateTime) {
             return `• ${startTime} ${title}${locationSuffix}`;
@@ -342,12 +376,15 @@ interface CalendarListEntry {
     id?: string;
     selected?: boolean;
     primary?: boolean;
+    accessRole?: string;
 }
 
 /** IDs dos calendários visíveis da conta (primário sempre incluído). */
 async function listVisibleCalendarIds(
     accessToken: string,
+    permissions: ReadPermissions,
 ): Promise<string[]> {
+    if (!permissions.calendars) return ["primary"];
     const result = await fetchJson(
         "https://www.googleapis.com/calendar/v3/users/me/calendarList" +
             "?minAccessRole=reader&maxResults=50",
@@ -366,7 +403,10 @@ async function listVisibleCalendarIds(
             (entry) =>
                 typeof entry.id === "string" &&
                 entry.id.length > 0 &&
-                (entry.primary === true || entry.selected !== false),
+                (entry.primary === true || entry.selected !== false) &&
+                (permissions.sharing ||
+                    entry.primary === true ||
+                    entry.accessRole === "owner"),
         )
         .map((entry) => entry.id as string);
     return ids.length > 0 ? [...new Set(ids)].slice(0, 20) : ["primary"];
@@ -408,14 +448,24 @@ const agenda: Command = {
         }
 
         try {
-            const refreshToken = await getRefreshToken(userId);
-            if (!refreshToken) {
+            const integration = await getIntegration(userId);
+            if (!integration) {
                 const prefix = await safePrefix(userId);
                 await reply(
                     "📅 Você ainda não conectou sua agenda.\n\n" +
                         "Conecte sua conta Google em *Integrações* no " +
                         "painel: https://bot-orbit.space\n" +
                         `Depois é só usar *${prefix}agenda* aqui.`,
+                );
+                return;
+            }
+            const { refreshToken, permissions } = integration;
+            if (!permissions.events) {
+                await reply(
+                    "📅 A leitura de eventos está desativada nas " +
+                        "permissões do Google Agenda.\n\n" +
+                        "Ative *Acessar eventos* em *Integrações* no " +
+                        "painel ou no app para usar a agenda.",
                 );
                 return;
             }
@@ -485,7 +535,7 @@ const agenda: Command = {
                 timeZone: timezone,
                 maxResults: String(DISPLAY_LIMIT + 1),
             });
-            const calendarIds = await listVisibleCalendarIds(accessToken);
+            const calendarIds = await listVisibleCalendarIds(accessToken, permissions);
             const results = await Promise.all(
                 calendarIds.map((calendarId) =>
                     fetchJson(
@@ -568,7 +618,7 @@ const agenda: Command = {
                     let key = eventDayKey(event, timezone, startKey);
                     if (key < startKey) key = startKey;
                     const group = groups.get(key) ?? [];
-                    group.push(formatEventLine(event, timezone));
+                    group.push(formatEventLine(event, timezone, permissions.availability));
                     groups.set(key, group);
                 }
                 let first = true;
@@ -579,7 +629,7 @@ const agenda: Command = {
                 }
             } else {
                 for (const event of shown) {
-                    lines.push(formatEventLine(event, timezone));
+                    lines.push(formatEventLine(event, timezone, permissions.availability));
                 }
             }
 
