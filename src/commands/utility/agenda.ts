@@ -8,7 +8,8 @@ import { getCommandPrefix } from "../../database/settings.js";
  * A conexão é feita no painel/app (Integrações), que grava o refresh
  * token na tabela `integrations` (mesmo banco compartilhado). Aqui o
  * bot só lê a linha do userId do contexto, troca o refresh token por um
- * access token temporário e consulta o calendário primário. Tokens
+ * access token temporário e consulta todos os calendários visíveis da
+ * conta (calendarList), mesclando os eventos. Tokens
  * nunca são exibidos nem registrados em log.
  *
  * Requer GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET no ambiente do bot
@@ -27,6 +28,7 @@ interface CalendarEventTime {
 }
 
 interface CalendarEvent {
+    id?: string;
     summary?: string;
     location?: string;
     status?: string;
@@ -334,6 +336,47 @@ async function fetchJson(
     }
 }
 
+
+interface CalendarListEntry {
+    id?: string;
+    selected?: boolean;
+    primary?: boolean;
+}
+
+/** IDs dos calendários visíveis da conta (primário sempre incluído). */
+async function listVisibleCalendarIds(
+    accessToken: string,
+): Promise<string[]> {
+    const result = await fetchJson(
+        "https://www.googleapis.com/calendar/v3/users/me/calendarList" +
+            "?minAccessRole=reader&maxResults=50",
+        {
+            method: "GET",
+            headers: { Authorization: `Bearer ${accessToken}` },
+        },
+    );
+    if (!result.ok) return ["primary"];
+    const rawItems = result.data?.items;
+    const items = Array.isArray(rawItems)
+        ? (rawItems as CalendarListEntry[])
+        : [];
+    const ids = items
+        .filter(
+            (entry) =>
+                typeof entry.id === "string" &&
+                entry.id.length > 0 &&
+                (entry.primary === true || entry.selected !== false),
+        )
+        .map((entry) => entry.id as string);
+    return ids.length > 0 ? [...new Set(ids)].slice(0, 20) : ["primary"];
+}
+
+function eventSortKey(event: CalendarEvent): string {
+    if (event.start?.dateTime) return event.start.dateTime;
+    if (event.start?.date) return `${event.start.date}T00:00:00`;
+    return "";
+}
+
 const agenda: Command = {
     name: "agenda",
     description: "Mostra seus compromissos do Google Agenda",
@@ -440,18 +483,26 @@ const agenda: Command = {
                 timeZone: timezone,
                 maxResults: String(DISPLAY_LIMIT + 1),
             });
-            const eventsResult = await fetchJson(
-                "https://www.googleapis.com/calendar/v3/calendars/" +
-                    `primary/events?${params.toString()}`,
-                {
-                    method: "GET",
-                    headers: { Authorization: `Bearer ${accessToken}` },
-                },
+            const calendarIds = await listVisibleCalendarIds(accessToken);
+            const results = await Promise.all(
+                calendarIds.map((calendarId) =>
+                    fetchJson(
+                        "https://www.googleapis.com/calendar/v3/calendars/" +
+                            `${encodeURIComponent(calendarId)}/events?` +
+                            params.toString(),
+                        {
+                            method: "GET",
+                            headers: {
+                                Authorization: `Bearer ${accessToken}`,
+                            },
+                        },
+                    ),
+                ),
             );
 
-            if (!eventsResult.ok) {
+            if (results.every((result) => !result.ok)) {
                 console.error(
-                    `[AGENDA] Consulta de eventos falhou (${eventsResult.status}).`,
+                    `[AGENDA] Consulta de eventos falhou (${results[0]?.status}).`,
                 );
                 await reply(
                     "📅 Não foi possível consultar sua agenda agora. " +
@@ -460,16 +511,33 @@ const agenda: Command = {
                 return;
             }
 
-            const rawItems = eventsResult.data?.items;
-            const items = Array.isArray(rawItems)
-                ? (rawItems as CalendarEvent[])
-                : [];
-            const events = items.filter(
-                (event) => event && event.status !== "cancelled",
+            const seen = new Set<string>();
+            const merged: CalendarEvent[] = [];
+            let hasNextPage = false;
+            for (const result of results) {
+                if (!result.ok) continue;
+                if (typeof result.data?.nextPageToken === "string") {
+                    hasNextPage = true;
+                }
+                const rawItems = result.data?.items;
+                const items = Array.isArray(rawItems)
+                    ? (rawItems as CalendarEvent[])
+                    : [];
+                for (const event of items) {
+                    if (!event || event.status === "cancelled") continue;
+                    const dedupeKey =
+                        `${event.id ?? ""}|${eventSortKey(event)}|` +
+                        `${event.summary ?? ""}`;
+                    if (seen.has(dedupeKey)) continue;
+                    seen.add(dedupeKey);
+                    merged.push(event);
+                }
+            }
+            merged.sort((a, b) =>
+                eventSortKey(a).localeCompare(eventSortKey(b)),
             );
-            const truncated =
-                events.length > DISPLAY_LIMIT ||
-                typeof eventsResult.data?.nextPageToken === "string";
+            const events = merged;
+            const truncated = events.length > DISPLAY_LIMIT || hasNextPage;
             const shown = events.slice(0, DISPLAY_LIMIT);
 
             const title =
