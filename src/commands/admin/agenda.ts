@@ -1,3 +1,4 @@
+// Comando de administração: mostra os compromissos do Google Calendar conectado.
 import type { Command } from "../types.js";
 import { pool } from "../../database/index.js";
 import { getCommandPrefix } from "../../database/settings.js";
