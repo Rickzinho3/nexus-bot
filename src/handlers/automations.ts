@@ -4,6 +4,7 @@ import {
     getActiveAutomationRules,
 } from "../database/automations.js";
 import { isGroupAdmin } from "./permissions.js";
+import { notifyPush, pushDedupeHash } from "../notifications/push.js";
 
 /**
  * Automações por palavra-chave. Chamado só para mensagens de grupo sem
@@ -77,6 +78,19 @@ export async function handleAutomation(
         jid,
         { text: replyText },
         rule.quoteReply ? { quoted: message } : undefined,
+    );
+
+    // No máximo 1 push por regra+grupo a cada 10 min (dedupe por janela),
+    // mesmo que a automação responda várias vezes nesse período.
+    notifyPush(
+        userId,
+        "automations",
+        "Automação disparada",
+        groupName
+            ? `A regra "${rule.trigger.slice(0, 40)}" respondeu em ${groupName}.`
+            : `A regra "${rule.trigger.slice(0, 40)}" respondeu em {grupo}.`,
+        `automation:${rule.id}:${pushDedupeHash(jid)}:${Math.floor(now / 600_000)}`,
+        { groupJid: jid },
     );
     return true;
 }

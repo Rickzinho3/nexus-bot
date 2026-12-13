@@ -3,6 +3,11 @@ import type { WASocket } from "@whiskeysockets/baileys";
 import type { WarningResult } from "../database/warnings.js";
 import { logActivityEvent } from "../database/activity.js";
 import { restrictGroupTemporarily } from "./restriction.js";
+import {
+    notifyPush,
+    participantLabel,
+    pushDedupeHash,
+} from "../notifications/push.js";
 
 export async function applyWarningAction(
     sock: WASocket,
@@ -75,6 +80,15 @@ export async function applyWarningAction(
                 groupJid,
                 [participantJid],
                 "remove",
+            );
+
+            notifyPush(
+                userId,
+                "member_removed",
+                "Membro removido",
+                `${participantLabel(participantJid)} atingiu o limite de advertências (${warningCount}/${maxWarnings}) e foi removido de {grupo}.`,
+                `warning-limit:${pushDedupeHash(groupJid)}:${pushDedupeHash(participantJid)}:${Math.floor(Date.now() / 600_000)}`,
+                { groupJid },
             );
 
             await sock.sendMessage(groupJid, {

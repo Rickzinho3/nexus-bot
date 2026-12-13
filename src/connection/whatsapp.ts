@@ -21,6 +21,11 @@ import {
     deleteWhatsAppAuthState,
 } from "../database/whatsapp-sessions.js";
 import { useNeonAuthState } from "./neon-auth-state.js";
+import {
+    noteWhatsAppFinalDisconnect,
+    noteWhatsAppOpen,
+    noteWhatsAppTransientClose,
+} from "../notifications/push.js";
 
 // CONFIGURAÇÃO DO LOGGER
 export const logger = pino({ level: "silent" });
@@ -338,6 +343,7 @@ export async function stopWhatsApp(userId: string): Promise<void> {
     runtime.manualDisconnect = true;
     runtime.onDisconnect = undefined;
     const sock = runtime.sock;
+    const wasConnected = Boolean(runtime.connectedAt);
     runtime.sock = undefined;
     runtime.connectedAt = undefined;
     runtime.currentQr = undefined;
@@ -371,6 +377,7 @@ export async function stopWhatsApp(userId: string): Promise<void> {
             "Erro ao limpar estado de autenticação",
         );
     }
+    noteWhatsAppFinalDisconnect(userId, "manual", wasConnected);
 }
 
 // CONECTAR AO WHATSAPP
@@ -469,6 +476,9 @@ export async function connectWhatsApp(
                 runtime.manualDisconnect = false;
                 runtime.connectedAt = Date.now();
                 clearPairing(userId);
+                noteWhatsAppOpen(userId, {
+                    isNewLogin: update.isNewLogin,
+                });
                 try {
                     await updateBotStatus(userId, "online");
                 } catch (error) {
@@ -503,6 +513,7 @@ export async function connectWhatsApp(
                 const statusCode = error?.output?.statusCode;
                 const shouldReconnect =
                     statusCode !== DisconnectReason.loggedOut;
+                const wasConnected = Boolean(runtime.connectedAt);
                 if (runtime.sock === sock) {
                     runtime.sock = undefined;
                     runtime.connectedAt = undefined;
@@ -518,6 +529,7 @@ export async function connectWhatsApp(
                             "Erro ao atualizar status do bot",
                         );
                     }
+                    noteWhatsAppFinalDisconnect(userId, "manual", wasConnected);
                     return;
                 }
                 try {
@@ -549,6 +561,11 @@ export async function connectWhatsApp(
                             "Erro ao atualizar status da sessão",
                         );
                     }
+                    noteWhatsAppFinalDisconnect(
+                        userId,
+                        "logged_out",
+                        wasConnected,
+                    );
                     return;
                 }
                 if (
@@ -559,8 +576,14 @@ export async function connectWhatsApp(
                         { userId },
                         "Máximo de tentativas de reconexão atingido",
                     );
+                    noteWhatsAppFinalDisconnect(
+                        userId,
+                        "reconnect_exhausted",
+                        wasConnected,
+                    );
                     return;
                 }
+                noteWhatsAppTransientClose(userId, wasConnected);
                 runtime.reconnectAttempts =
                     (runtime.reconnectAttempts ?? 0) + 1;
                 const reconnectDelay = Math.min(

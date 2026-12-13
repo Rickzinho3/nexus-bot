@@ -12,6 +12,11 @@ import { addWarning } from "../database/warnings.js";
 import { logActivityEvent } from "../database/activity.js";
 import { applyWarningAction } from "./warning-actions.js";
 import { restrictGroupTemporarily } from "./restriction.js";
+import {
+    notifyPush,
+    participantLabel,
+    pushDedupeHash,
+} from "../notifications/push.js";
 
 const URL_REGEX =
     /(?:https?:\/\/|www\.)[^\s<>{}]+|(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s<>{}]*)?/gi;
@@ -263,6 +268,23 @@ export async function handleAntiSpam(
                     `Advertências: ${warning.warningCount}/${warning.maxWarnings}`,
                 mentions: [participantJid],
             });
+            // Um push por incidente: se a advertência já remove o membro,
+            // quem avisa é o módulo member_removed (warning-actions).
+            if (
+                !(
+                    warning.warningCount >= warning.maxWarnings &&
+                    warning.actionOnLimit === "remove"
+                )
+            ) {
+                notifyPush(
+                    userId,
+                    "moderation",
+                    "Spam detectado",
+                    `${participantLabel(participantJid, message.pushName)} foi advertido por spam em {grupo} (${warning.warningCount}/${warning.maxWarnings}).`,
+                    `anti-spam-warn:${pushDedupeHash(jid)}:${pushDedupeHash(participantJid)}:${Math.floor(Date.now() / 60_000)}`,
+                    { groupJid: jid },
+                );
+            }
             await applyWarningAction(sock, userId, jid, participantJid, warning);
         }
     }
@@ -341,6 +363,9 @@ export async function handleAntiLink(
             "Link bloqueado",
         );
 
+        let linkWarning: { warningCount: number; maxWarnings: number; actionOnLimit: string } | null =
+            null;
+
         // Registrar advertência quando a ação for warn.
         if (settings.linkAction === "warn") {
             try {
@@ -353,6 +378,7 @@ export async function handleAntiLink(
                 });
 
                 if (warning) {
+                    linkWarning = warning;
                     console.log(
                         `[WARNINGS] ${participantJid}: ${warning.warningCount}/${warning.maxWarnings}`,
                     );
@@ -414,6 +440,27 @@ export async function handleAntiLink(
         );
 
         console.log("[ANTI-LINK] Mensagem removida!");
+
+        // Um push por incidente: remoção no limite de advertências avisa
+        // pelo módulo member_removed, sem duplicar aqui.
+        if (
+            !(
+                linkWarning &&
+                linkWarning.warningCount >= linkWarning.maxWarnings &&
+                linkWarning.actionOnLimit === "remove"
+            )
+        ) {
+            notifyPush(
+                userId,
+                "moderation",
+                "Link removido",
+                linkWarning
+                    ? `${participantLabel(participantJid, message.pushName)} enviou um link não permitido em {grupo}. Advertência ${linkWarning.warningCount}/${linkWarning.maxWarnings}.`
+                    : `${participantLabel(participantJid, message.pushName)} enviou um link não permitido em {grupo}.`,
+                `anti-link:${pushDedupeHash(jid)}:${pushDedupeHash(participantJid)}:${Math.floor(Date.now() / 60_000)}`,
+                { groupJid: jid },
+            );
+        }
 
         return true;
     } catch (error) {

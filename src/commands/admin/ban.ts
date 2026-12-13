@@ -1,5 +1,10 @@
 import type { Command } from "../types.js";
 import { getCommandPrefix } from "../../database/settings.js";
+import {
+    notifyPush,
+    participantLabel,
+    pushDedupeHash,
+} from "../../notifications/push.js";
 
 const ban: Command = {
     name: "ban",
@@ -27,6 +32,19 @@ const ban: Command = {
                 jid,
                 participants,
                 "remove",
+            );
+
+            notifyPush(
+                userId,
+                "member_removed",
+                participants.length > 1
+                    ? "Membros removidos"
+                    : "Membro removido",
+                participants.length > 1
+                    ? `${participants.length} membros foram removidos manualmente de {grupo}.`
+                    : `${participantLabel(participants[0])} foi removido manualmente de {grupo}.`,
+                `manual-ban:${pushDedupeHash(jid)}:${pushDedupeHash([...participants].sort().join(","))}:${Math.floor(Date.now() / 60_000)}`,
+                { groupJid: jid },
             );
 
             await reply(
