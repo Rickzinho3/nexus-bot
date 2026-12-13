@@ -14,6 +14,7 @@ import { getGroupSettings } from "../database/group-settings.js";
 import { isAnyMuted } from "../database/muted-members.js";
 
 import { handleAntiLink, handleAntiSpam } from "./moderation.js";
+import { handleAutomation } from "./automations.js";
 
 import { handleFlagResponse, startFlagGame } from "../games/flag.js";
 import { handleQuizResponse, startQuizGame } from "../games/quiz.js";
@@ -367,6 +368,26 @@ export async function handleMessages(
         // na vez. Vale também fromMe quando o dono do número do bot é
         // um dos jogadores; as mensagens do próprio bot nunca são só
         // um número, então não viram jogada.
+        // AUTOMAÇÕES por palavra-chave (depois da moderação, antes dos
+        // jogos): uma regra casando responde e encerra o processamento.
+        const handledAutomation = await handleAutomation(
+            sock,
+            userId,
+            jid,
+            message,
+            text,
+            participantName,
+        );
+        if (handledAutomation) {
+            await recordMessageProcessed(
+                userId,
+                jid,
+                participantName,
+                "Automação por palavra-chave respondida",
+            );
+            return;
+        }
+
         const handledVelha = await handleVelhaMessage(
             sock,
             userId,
